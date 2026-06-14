@@ -13,8 +13,10 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
+from vecmem.console_api.modules import create_modules_router
 
 router = APIRouter()
+router.include_router(create_modules_router(prefix=""))
 
 
 def hermes_home() -> Path:

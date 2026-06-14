@@ -140,10 +140,50 @@ Light mode is the default visible tool surface. Set `governance_mode: advanced` 
 
 ---
 
+## Phase 1 Module Registry
+
+The modular RAG registry can be inspected without starting Hermes:
+
+```bash
+python -m pip install -r vecmem/requirements.txt
+python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+```
+
+Available endpoints:
+
+```txt
+GET   /health
+GET   /api/modules
+GET   /api/modules/health
+GET   /api/modules/{category}
+PATCH /api/settings/active-modules
+```
+
+The Hermes dashboard plugin exposes the same module list under its plugin API
+prefix and renders module status cards. Phase 1 registrations are intentionally
+`coming_soon`; attempts to activate them return:
+
+```json
+{
+  "ok": false,
+  "code": "COMING_SOON",
+  "message": "该模块敬请期待"
+}
+```
+
+Active-module configuration is in memory only in Phase 1. Database persistence,
+migrations, raw messages, chunks, and embeddings are reserved for Phase 2 and
+later.
+
+---
+
 ## Project Structure
 
 ```
 hermes-vecmem/
+├── core/                         ← ModuleInfo, ModuleRegistry, configuration
+├── console_api/                  ← Standalone and dashboard-shared REST routes
+├── tests/                        ← Phase 1 unit and API tests
 ├── plugins/memory/vecmem/       ← Plugin source (drop into Hermes)
 │   ├── __init__.py              ← MemoryProvider + tool handler
 │   ├── store.py                 ← sqlite-vec DB layer

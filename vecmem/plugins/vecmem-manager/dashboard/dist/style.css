@@ -56,6 +56,69 @@
   font-size: 12px;
 }
 
+.vm-modules {
+  margin-bottom: 16px;
+}
+
+.vm-modules-head,
+.vm-module-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vm-modules-head .vm-section-title {
+  margin: 0 0 8px;
+}
+
+.vm-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.vm-module-card {
+  background: var(--color-card, hsl(222, 20%, 12%));
+  border: 1px solid var(--color-border, hsl(222, 14%, 20%));
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.vm-module-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.vm-module-id,
+.vm-module-capabilities {
+  color: var(--color-muted-foreground, #64748b);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+.vm-module-description {
+  color: var(--color-foreground, #cbd5e1);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 8px;
+}
+
+.vm-module-status {
+  border: 1px solid var(--color-border, hsl(222, 14%, 25%));
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.vm-module-status-coming_soon {
+  background: rgba(148, 163, 184, 0.08);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: var(--color-muted-foreground, #94a3b8);
+}
+
 .vm-filters {
   display: grid;
   grid-template-columns: 140px repeat(4, minmax(130px, 1fr));
