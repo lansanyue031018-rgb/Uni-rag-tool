@@ -2,107 +2,118 @@
 
 ## Scope
 
-- Phase: Phase 1 - Module Registry and Configuration
-- Branch: `phase/01-module-registry`
-- Worktree: `C:\Users\30783\.codex\worktrees\5002\workspace4-unirag`
-- Base commit: `7de779c56a6381bf3bef66935b40a4ac408ad1f8`
-- Implementation commit: `bb0eed7`
-- Dashboard decoupling fix: `72d8cd1`
+- Phase: Phase 1.5 - Vue Console Shell
+- Branch: `phase/01-5-vue-console`
+- Worktree: `C:\Users\30783\.codex\worktrees\d0e2\workspace4-unirag`
+- Base commit: `16f54a77fa351f357769e3d71eb46c954bc86d00`
+- Implementation commit: `4be9d7a`
 
 ## Implemented
 
-- Added `ModuleInfo` and `ModuleRegistry` with duplicate-ID protection,
-  category filtering, factories, and friendly unavailable results.
-- Added in-memory active-module configuration that rejects `coming_soon` and
-  disabled modules without changing current settings.
-- Registered 11 Phase 1 placeholders across embedding, vector store,
-  retrieval, evaluation, and visualization categories.
-- Added standalone FastAPI endpoints:
-  - `GET /health`
-  - `GET /api/modules`
-  - `GET /api/modules/health`
-  - `GET /api/modules/{category}`
-  - `PATCH /api/settings/active-modules`
-- Added an HTTP proxy from the Hermes dashboard plugin to the standalone
-  Console API without importing the RAG backend package.
-- Added dashboard module cards with localized `coming_soon` /
-  `敬请期待` status.
-- Added standard-library unit and API tests.
+- Added `apps/console-web` using Vue 3, TypeScript, and Vite.
+- Added hash-based Vue Router setup for later desktop/file-protocol use.
+- Added Pinia for local category selection.
+- Added TanStack Vue Query for Console API server state and manual refresh.
+- Added on-demand Element Plus components without importing the full library.
+- Added Console API health, registry count, category, module, and status views.
+- Added disabled `coming_soon` actions displaying `敬请期待`.
+- Added explicit connecting, offline, retry, and recovered states.
+- Centralized API endpoint selection:
+  - Future Electron preload: `window.uniragDesktop.apiBaseUrl`
+  - Browser build: `VITE_API_BASE_URL`
+  - Local development: Vite proxy configured by `VITE_API_PROXY_TARGET`
+- Added local development, build, preview, LAN warning, and configuration docs.
+- Added an architecture note under `docs/plans/`.
 
-## Not Implemented
+## Reserved, Not Implemented
 
-- No Phase 2 tables, migrations, raw messages, documents, chunks, embeddings,
-  jobs, or retrieval logs.
-- No persistent active-module settings; Phase 1 configuration is process
-  memory only.
-- No placeholder module is activated or connected to the legacy VecMem
-  implementation.
-- No full Hermes browser session was run because the Hermes dashboard host and
-  plugin SDK were not started in this worktree.
+- Vue Router, Pinia, TanStack Vue Query, and an Electron preload bridge are
+  wired for extension, but no Electron main process or packaging was added.
+- No Phase 2 database tables, migrations, jobs, documents, chunks, embeddings,
+  or retrieval logs were added.
+- No RAG Core implementation was rewritten.
+- The legacy Hermes dashboard remains unchanged.
+- No branch was merged into `main`.
 
 ## Files Changed
 
-- `vecmem/core/`: registry, configuration, and default placeholder metadata.
-- `vecmem/console_api/`: standalone FastAPI app and reusable module routes.
-- `vecmem/tests/`: registry, API, dashboard route, and UI source checks.
-- `vecmem/plugins/vecmem-manager/dashboard/`: API reuse and module status cards.
-- `vecmem/README.md`, `vecmem/README.zh-CN.md`: local run and API instructions.
-- `vecmem/requirements.txt`: FastAPI and Uvicorn runtime dependencies.
-- `vecmem/.gitignore`: allow committed tests.
+- `.gitignore`: ignore Node dependencies, builds, and coverage output.
+- `apps/console-web/`: Vue application, tests, runtime configuration, and docs.
+- `docs/plans/2026-06-14-vue-console-shell-design.md`: architecture decisions.
+- `templates/phase-handoff.md`: this handoff.
 
 ## Verification
 
+- `npm test`
+  - 5 test files passed, 12 tests passed.
+- `npm run build`
+  - `vue-tsc` and Vite production build passed.
+  - Output: 179.87 kB JavaScript and 42.06 kB CSS before gzip.
+- `npm audit --audit-level=high`
+  - 0 vulnerabilities.
 - `python -m unittest discover -s .\vecmem\tests -v`
-  - 13 tests passed, 0 failures.
-- `python -m compileall -q .\vecmem`
-  - Passed.
-- `node --check .\vecmem\plugins\vecmem-manager\dashboard\dist\index.js`
-  - Passed.
-- Isolated dashboard plugin import with `python -I`
-  - Passed without the repository root package on `sys.path`.
+  - 15 tests passed.
 - `git diff --cached --check`
   - Passed before the implementation commit.
-- Real Uvicorn HTTP check on an ephemeral localhost port:
-  - `/health` returned HTTP 200 and `status=ok`.
-  - `/api/modules` returned HTTP 200 with 11 modules.
-  - activating `pgvector` returned HTTP 409 and `COMING_SOON`.
-- Known environment issue:
-  - Port `8765` was already occupied, so runtime verification used an
-    ephemeral free port. This did not affect application behavior.
+- In-app browser verification against the real FastAPI service:
+  - Online state showed 11 modules and 5 categories.
+  - `coming_soon` displayed `敬请期待`.
+  - Vector-store filtering displayed 3 of 11 modules.
+  - Runtime backend loss displayed the offline and retry state.
+  - Restarting the backend and selecting retry restored the online state.
+
+## Local Run
+
+Backend, from repository root:
+
+```powershell
+python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+```
+
+Frontend, from another terminal:
+
+```powershell
+cd apps/console-web
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`.
+
+For temporary LAN demonstration, both processes may bind to `0.0.0.0`, but
+Phase 1.5 has no authentication, authorization, rate limiting, or audit log.
+Do not expose it to an untrusted network.
 
 ## Git Review
 
 ```powershell
 git status --short --branch
-git diff --stat main...HEAD
-git log --oneline main..HEAD
-```
-
-Implementation review:
-
-```powershell
-git show --stat bb0eed7
-git diff main...bb0eed7
+git diff --stat 16f54a7...phase/01-5-vue-console
+git log --oneline 16f54a7..phase/01-5-vue-console
+git diff 16f54a7...phase/01-5-vue-console
 ```
 
 ## Risks and Follow-up
 
-- Active selections reset when the API process restarts. Persist them only
-  when the planned settings/data layer is introduced.
-- The dashboard module cards require the standalone Console API process. The
-  proxy defaults to `http://127.0.0.1:8765` and can be changed with
-  `VECMEM_CONSOLE_API_URL`.
-- Browser-level verification remains for integration with a running Hermes
-  dashboard host.
+- The Console API remains unauthenticated and is intended for local or trusted
+  network use only.
+- Active-module settings remain process memory from Phase 1 and reset when the
+  backend restarts.
+- Electron integration is only a typed preload contract; packaging, lifecycle,
+  process supervision, and secure context isolation remain future work.
+- Vite 8 emits non-fatal third-party `@vueuse/core` PURE-annotation warnings
+  during production build.
+- Port `8765` was occupied by another local process during verification, so the
+  isolated runtime check used port `18765`.
 
 ## Suggested Merge
 
 Do not merge automatically. After user approval, merge from the primary
-worktree with:
+worktree:
 
 ```powershell
 git switch main
-git merge --no-ff phase/01-module-registry
+git merge --no-ff phase/01-5-vue-console
 ```
 
 ## Rollback
@@ -110,8 +121,8 @@ git merge --no-ff phase/01-module-registry
 Before merge, remove the worktree and branch only after user approval:
 
 ```powershell
-git worktree remove C:\Users\30783\.codex\worktrees\5002\workspace4-unirag
-git branch -d phase/01-module-registry
+git worktree remove C:\Users\30783\.codex\worktrees\d0e2\workspace4-unirag
+git branch -d phase/01-5-vue-console
 ```
 
 After merge, prefer a non-destructive revert:
