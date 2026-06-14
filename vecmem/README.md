@@ -159,9 +159,22 @@ GET   /api/modules/{category}
 PATCH /api/settings/active-modules
 ```
 
-The Hermes dashboard plugin exposes the same module list under its plugin API
-prefix and renders module status cards. Phase 1 registrations are intentionally
-`coming_soon`; attempts to activate them return:
+The Hermes dashboard plugin proxies the module list from the standalone Console
+API and renders module status cards. Start the Console API before opening the
+dashboard. The proxy defaults to `http://127.0.0.1:8765`; override it when
+needed:
+
+```bash
+VECMEM_CONSOLE_API_URL=http://127.0.0.1:8765
+VECMEM_CONSOLE_API_TIMEOUT_SECONDS=3
+```
+
+This process boundary keeps the dashboard plugin independent from the RAG
+backend Python package and allows future Vue/Electron clients to use the same
+REST API.
+
+Phase 1 registrations are intentionally `coming_soon`; attempts to activate
+them return:
 
 ```json
 {

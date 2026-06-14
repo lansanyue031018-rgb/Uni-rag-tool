@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import unittest
 import importlib.util
+import subprocess
+import sys
 import warnings
 from pathlib import Path
+from urllib.error import URLError
+from unittest.mock import patch
 
 from fastapi import FastAPI
 
@@ -111,10 +115,73 @@ class ModulesApiTests(unittest.TestCase):
         app.include_router(module.router)
         client = TestClient(app)
 
-        response = client.get("/modules")
+        upstream_payload = {
+            "ok": True,
+            "modules": [{"id": "pgvector", "status": "coming_soon"}],
+            "count": 1,
+        }
+        with patch.object(
+            module,
+            "_fetch_console_json",
+            return_value=upstream_payload,
+        ) as fetch:
+            response = client.get("/modules")
 
         self.assertEqual(200, response.status_code)
-        self.assertTrue(response.json()["modules"])
+        self.assertEqual(upstream_payload, response.json())
+        fetch.assert_called_once_with("/api/modules")
+
+    def test_dashboard_modules_endpoint_reports_console_unavailable(self) -> None:
+        plugin_api = (
+            Path(__file__).parents[1]
+            / "plugins"
+            / "vecmem-manager"
+            / "dashboard"
+            / "plugin_api.py"
+        )
+        spec = importlib.util.spec_from_file_location("vecmem_manager_plugin_api", plugin_api)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        app = FastAPI()
+        app.include_router(module.router)
+        client = TestClient(app)
+
+        with patch.object(module, "urlopen", side_effect=URLError("offline")):
+            response = client.get("/modules")
+
+        self.assertEqual(503, response.status_code)
+        self.assertEqual(
+            "CONSOLE_API_UNAVAILABLE",
+            response.json()["detail"]["code"],
+        )
+
+    def test_dashboard_plugin_imports_without_repository_package(self) -> None:
+        plugin_api = (
+            Path(__file__).parents[1]
+            / "plugins"
+            / "vecmem-manager"
+            / "dashboard"
+            / "plugin_api.py"
+        )
+        script = (
+            "import importlib.util\n"
+            f"path = {str(plugin_api)!r}\n"
+            "spec = importlib.util.spec_from_file_location('isolated_plugin_api', path)\n"
+            "module = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(module)\n"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", script],
+            cwd=plugin_api.parent,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
 
 
 if __name__ == "__main__":

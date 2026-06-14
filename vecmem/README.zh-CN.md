@@ -159,7 +159,18 @@ GET   /api/modules/{category}
 PATCH /api/settings/active-modules
 ```
 
-Hermes dashboard 插件会在其插件 API 前缀下提供相同模块列表，并显示模块状态卡。
+Hermes dashboard 插件通过独立 Console API 代理模块列表，并显示模块状态卡。
+打开 dashboard 前需先启动 Console API。代理默认访问
+`http://127.0.0.1:8765`，可按需覆盖：
+
+```bash
+VECMEM_CONSOLE_API_URL=http://127.0.0.1:8765
+VECMEM_CONSOLE_API_TIMEOUT_SECONDS=3
+```
+
+该进程边界可避免 dashboard 插件依赖 RAG 后端 Python 包，也方便后续
+Vue/Electron 客户端复用同一套 REST API。
+
 Phase 1 的默认模块均为 `coming_soon`，尝试激活时返回：
 
 ```json

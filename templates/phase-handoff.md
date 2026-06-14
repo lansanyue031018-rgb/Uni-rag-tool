@@ -22,7 +22,8 @@
   - `GET /api/modules/health`
   - `GET /api/modules/{category}`
   - `PATCH /api/settings/active-modules`
-- Reused the module router in the Hermes dashboard plugin.
+- Added an HTTP proxy from the Hermes dashboard plugin to the standalone
+  Console API without importing the RAG backend package.
 - Added dashboard module cards with localized `coming_soon` /
   `敬请期待` status.
 - Added standard-library unit and API tests.
@@ -56,6 +57,8 @@
   - Passed.
 - `node --check .\vecmem\plugins\vecmem-manager\dashboard\dist\index.js`
   - Passed.
+- Isolated dashboard plugin import with `python -I`
+  - Passed without the repository root package on `sys.path`.
 - `git diff --cached --check`
   - Passed before the implementation commit.
 - Real Uvicorn HTTP check on an ephemeral localhost port:
@@ -85,9 +88,9 @@ git diff main...bb0eed7
 
 - Active selections reset when the API process restarts. Persist them only
   when the planned settings/data layer is introduced.
-- The dashboard API imports the shared `vecmem.console_api` package. Deployment
-  must keep the modular package and dashboard plugin in the same Python
-  environment.
+- The dashboard module cards require the standalone Console API process. The
+  proxy defaults to `http://127.0.0.1:8765` and can be changed with
+  `VECMEM_CONSOLE_API_URL`.
 - Browser-level verification remains for integration with a running Hermes
   dashboard host.
 
