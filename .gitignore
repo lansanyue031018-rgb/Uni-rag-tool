@@ -12,6 +12,11 @@ __pycache__/
 .venv/
 venv/
 
+# Node.js and frontend build output
+node_modules/
+dist/
+coverage/
+
 # Local runtime data
 *.db
 *.db-wal
