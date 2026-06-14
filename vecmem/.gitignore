@@ -31,7 +31,3 @@ reports/
 # Cover images
 cover*.png
 cover*.svg
-
-# Test files
-test_vecmem_*.py
-tests/

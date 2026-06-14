@@ -140,10 +140,59 @@ Light mode 是默认可见工具面，适合个人日常使用。设置 `governa
 
 ---
 
+## Phase 1 模块注册表
+
+无需启动 Hermes 即可检查模块注册表：
+
+```bash
+python -m pip install -r vecmem/requirements.txt
+python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+```
+
+可用接口：
+
+```txt
+GET   /health
+GET   /api/modules
+GET   /api/modules/health
+GET   /api/modules/{category}
+PATCH /api/settings/active-modules
+```
+
+Hermes dashboard 插件通过独立 Console API 代理模块列表，并显示模块状态卡。
+打开 dashboard 前需先启动 Console API。代理默认访问
+`http://127.0.0.1:8765`，可按需覆盖：
+
+```bash
+VECMEM_CONSOLE_API_URL=http://127.0.0.1:8765
+VECMEM_CONSOLE_API_TIMEOUT_SECONDS=3
+```
+
+该进程边界可避免 dashboard 插件依赖 RAG 后端 Python 包，也方便后续
+Vue/Electron 客户端复用同一套 REST API。
+
+Phase 1 的默认模块均为 `coming_soon`，尝试激活时返回：
+
+```json
+{
+  "ok": false,
+  "code": "COMING_SOON",
+  "message": "该模块敬请期待"
+}
+```
+
+Phase 1 的激活配置只保存在内存中。数据库持久化、migration、raw message、
+chunk 与 embedding 属于 Phase 2 及后续阶段。
+
+---
+
 ## 项目结构
 
 ```
 hermes-vecmem/
+├── core/                         ← ModuleInfo、ModuleRegistry 与配置
+├── console_api/                  ← 独立运行及 dashboard 共用的 REST 路由
+├── tests/                        ← Phase 1 单元测试与 API 测试
 ├── plugins/memory/vecmem/       ← 插件源码（可直接放入 Hermes）
 │   ├── __init__.py              ← MemoryProvider + 工具
 │   ├── store.py                 ← sqlite-vec 数据库

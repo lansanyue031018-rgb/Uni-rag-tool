@@ -21,6 +21,8 @@
       detail_title: "#{id} Details", decision_reason: "decision_reason:",
       same_topic: "Same topic records", event_history: "Event history",
       showing: "Showing {count} / {total}", prev: "\u2190 Prev", next: "Next \u2192",
+      modules: "RAG Modules", module_count: "{count} registered modules",
+      coming_soon: "Coming soon", module_load_error: "Module registry unavailable",
     },
     "zh-CN": {
       title: "VecMem 管理", refresh: "刷新", loading: "加载中...",
@@ -38,6 +40,8 @@
       detail_title: "#{id} 详情", decision_reason: "决策原因：",
       same_topic: "同主题记录", event_history: "事件历史",
       showing: "显示 {count} / {total} 条", prev: "\u2190 上一页", next: "下一页 \u2192",
+      modules: "RAG 模块", module_count: "已注册 {count} 个模块",
+      coming_soon: "敬请期待", module_load_error: "模块注册表暂不可用",
     },
   };
 
@@ -82,6 +86,10 @@
 
   function statusClass(s) {
     return "vm-badge vm-status-" + (s || "active");
+  }
+
+  function moduleStatusLabel(status) {
+    return status === "coming_soon" ? t("coming_soon") : status;
   }
 
   function toast(msg, type) {
@@ -207,6 +215,8 @@
     var _f = useState(null), detail = _f[0], setDetail = _f[1];
     var _g = useState(null), choices = _g[0], setChoices = _g[1];
     var _h = useState({ status: "active", category: "", memory_type: "", topic_key: "", q: "", offset: 0 }), filters = _h[0], setFilters = _h[1];
+    var _i = useState([]), modules = _i[0], setModules = _i[1];
+    var _j = useState(null), modulesError = _j[0], setModulesError = _j[1];
 
     var query = useCallback(function () {
       var p = new URLSearchParams();
@@ -238,6 +248,15 @@
       fetchJSON(BASE + "/choices").then(function (data) {
         setChoices(data);
       }).catch(function () {});
+    }, []);
+
+    useEffect(function () {
+      fetchJSON(BASE + "/modules").then(function (data) {
+        setModules(data.modules || []);
+        setModulesError(null);
+      }).catch(function (e) {
+        setModulesError(e.message || String(e));
+      });
     }, []);
 
     function loadDetail(id) {
@@ -301,6 +320,24 @@
         h(StatCard, { label: t("archived"), value: stats && stats.by_status && (stats.by_status.archived || 0) }),
         h(StatCard, { label: t("db_size"), value: stats && fmtBytes(stats.db_size_bytes) }),
         h(StatCard, { label: t("consistency"), value: stats && stats.consistency && stats.consistency.ok ? t("ok") : t("fail"), kind: stats && stats.consistency && stats.consistency.ok ? "ok" : "danger" })
+      ),
+      h("section", { className: "vm-modules" },
+        h("div", { className: "vm-modules-head" },
+          h("div", { className: "vm-section-title" }, t("modules")),
+          h("div", { className: "vm-muted" }, t("module_count", { count: modules.length }))
+        ),
+        modulesError ? h("div", { className: "vm-error" }, t("module_load_error") + ": " + modulesError) : null,
+        h("div", { className: "vm-module-grid" }, modules.map(function (module) {
+          return h("article", { className: "vm-module-card", key: module.id },
+            h("div", { className: "vm-module-card-head" },
+              h("div", { className: "vm-module-name" }, module.name),
+              h("span", { className: "vm-module-status vm-module-status-" + module.status }, moduleStatusLabel(module.status))
+            ),
+            h("div", { className: "vm-module-id" }, module.category + " / " + module.id),
+            h("div", { className: "vm-module-description" }, module.description),
+            h("div", { className: "vm-module-capabilities" }, (module.capabilities || []).join(" \u00b7 "))
+          );
+        }))
       ),
       h("div", { className: "vm-filters" },
         h(FilterSelect, {

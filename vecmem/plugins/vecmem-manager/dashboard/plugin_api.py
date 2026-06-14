@@ -6,15 +6,51 @@ User-level plugin only; does not modify Hermes core code.
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 router = APIRouter()
+
+CONSOLE_API_BASE_URL = os.getenv(
+    "VECMEM_CONSOLE_API_URL",
+    "http://127.0.0.1:8765",
+).rstrip("/")
+CONSOLE_API_TIMEOUT_SECONDS = float(
+    os.getenv("VECMEM_CONSOLE_API_TIMEOUT_SECONDS", "3"),
+)
+
+
+def _fetch_console_json(path: str) -> Dict[str, Any]:
+    request = Request(
+        f"{CONSOLE_API_BASE_URL}{path}",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=CONSOLE_API_TIMEOUT_SECONDS) as response:
+            return json.load(response)
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "ok": False,
+                "code": "CONSOLE_API_UNAVAILABLE",
+                "message": "RAG Console API is unavailable",
+            },
+        ) from exc
+
+
+@router.get("/modules")
+def modules() -> Dict[str, Any]:
+    return _fetch_console_json("/api/modules")
 
 
 def hermes_home() -> Path:

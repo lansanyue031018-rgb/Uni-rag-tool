@@ -140,10 +140,63 @@ Light mode is the default visible tool surface. Set `governance_mode: advanced` 
 
 ---
 
+## Phase 1 Module Registry
+
+The modular RAG registry can be inspected without starting Hermes:
+
+```bash
+python -m pip install -r vecmem/requirements.txt
+python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+```
+
+Available endpoints:
+
+```txt
+GET   /health
+GET   /api/modules
+GET   /api/modules/health
+GET   /api/modules/{category}
+PATCH /api/settings/active-modules
+```
+
+The Hermes dashboard plugin proxies the module list from the standalone Console
+API and renders module status cards. Start the Console API before opening the
+dashboard. The proxy defaults to `http://127.0.0.1:8765`; override it when
+needed:
+
+```bash
+VECMEM_CONSOLE_API_URL=http://127.0.0.1:8765
+VECMEM_CONSOLE_API_TIMEOUT_SECONDS=3
+```
+
+This process boundary keeps the dashboard plugin independent from the RAG
+backend Python package and allows future Vue/Electron clients to use the same
+REST API.
+
+Phase 1 registrations are intentionally `coming_soon`; attempts to activate
+them return:
+
+```json
+{
+  "ok": false,
+  "code": "COMING_SOON",
+  "message": "该模块敬请期待"
+}
+```
+
+Active-module configuration is in memory only in Phase 1. Database persistence,
+migrations, raw messages, chunks, and embeddings are reserved for Phase 2 and
+later.
+
+---
+
 ## Project Structure
 
 ```
 hermes-vecmem/
+├── core/                         ← ModuleInfo, ModuleRegistry, configuration
+├── console_api/                  ← Standalone and dashboard-shared REST routes
+├── tests/                        ← Phase 1 unit and API tests
 ├── plugins/memory/vecmem/       ← Plugin source (drop into Hermes)
 │   ├── __init__.py              ← MemoryProvider + tool handler
 │   ├── store.py                 ← sqlite-vec DB layer

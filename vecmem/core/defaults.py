@@ -1,0 +1,109 @@
+"""Default Phase 1 module registrations."""
+
+from __future__ import annotations
+
+from .registry import ModuleInfo, ModuleRegistry
+
+
+def _placeholder(
+    module_id: str,
+    name: str,
+    category: str,
+    description: str,
+    capabilities: list[str],
+) -> ModuleInfo:
+    return ModuleInfo(
+        id=module_id,
+        name=name,
+        category=category,
+        status="coming_soon",
+        description=description,
+        config_schema={"type": "object", "properties": {}},
+        capabilities=capabilities,
+    )
+
+
+def build_default_registry() -> ModuleRegistry:
+    registry = ModuleRegistry()
+    modules = [
+        _placeholder(
+            "openai_compatible",
+            "OpenAI Compatible Embedding",
+            "embedding",
+            "OpenAI-compatible remote embedding adapter.",
+            ["embed", "dimension_probe"],
+        ),
+        _placeholder(
+            "sentence_transformers",
+            "Sentence Transformers",
+            "embedding",
+            "Local sentence-transformers embedding adapter.",
+            ["embed", "local"],
+        ),
+        _placeholder(
+            "sqlite_blob",
+            "SQLite BLOB Vector Store",
+            "vectorstore",
+            "Portable SQLite BLOB vector storage adapter.",
+            ["write", "delete", "search", "health"],
+        ),
+        _placeholder(
+            "sqlite_vec",
+            "sqlite-vec Vector Store",
+            "vectorstore",
+            "sqlite-vec backed vector storage adapter.",
+            ["write", "delete", "search", "health"],
+        ),
+        _placeholder(
+            "pgvector",
+            "pgvector",
+            "vectorstore",
+            "PostgreSQL pgvector storage adapter.",
+            ["write", "delete", "search", "health"],
+        ),
+        _placeholder(
+            "keyword_search",
+            "Keyword Search",
+            "retrieval",
+            "FTS and keyword retrieval strategy.",
+            ["keyword", "fts"],
+        ),
+        _placeholder(
+            "semantic_search",
+            "Semantic Search",
+            "retrieval",
+            "Vector semantic retrieval strategy.",
+            ["semantic"],
+        ),
+        _placeholder(
+            "hybrid_search",
+            "Hybrid Search",
+            "retrieval",
+            "Combined semantic and keyword retrieval strategy.",
+            ["semantic", "keyword", "bm25"],
+        ),
+        _placeholder(
+            "ranking_metrics",
+            "Ranking Metrics",
+            "evaluation",
+            "Recall@K, MRR and nDCG evaluation module.",
+            ["recall_at_k", "mrr", "ndcg"],
+        ),
+        _placeholder(
+            "list_chunk_view",
+            "Chunk List View",
+            "visualization",
+            "List-based chunk visualization.",
+            ["list"],
+        ),
+        _placeholder(
+            "graph_knowledge_view",
+            "Knowledge Graph View",
+            "visualization",
+            "Graph-based knowledge visualization.",
+            ["graph"],
+        ),
+    ]
+    for info in modules:
+        registry.register(info)
+    return registry

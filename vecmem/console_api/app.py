@@ -1,0 +1,20 @@
+"""Standalone Phase 1 console API application."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from .modules import (
+    create_modules_router,
+    default_configuration,
+    default_registry,
+    module_registry_health_payload,
+)
+
+app = FastAPI(title="Hermes VecMem RAG Console", version="0.1.0")
+app.include_router(create_modules_router())
+
+
+@app.get("/health", tags=["health"])
+async def health() -> dict[str, object]:
+    return module_registry_health_payload(default_registry, default_configuration)
