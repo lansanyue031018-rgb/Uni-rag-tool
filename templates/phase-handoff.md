@@ -2,29 +2,69 @@
 
 ## Scope
 
-- Phase:
-- Branch:
-- Worktree:
-- Base commit:
-- Final commit:
+- Phase: Phase 1 - Module Registry and Configuration
+- Branch: `phase/01-module-registry`
+- Worktree: `C:\Users\30783\.codex\worktrees\5002\workspace4-unirag`
+- Base commit: `7de779c56a6381bf3bef66935b40a4ac408ad1f8`
+- Implementation commit: `bb0eed7`
 
 ## Implemented
 
-- 
+- Added `ModuleInfo` and `ModuleRegistry` with duplicate-ID protection,
+  category filtering, factories, and friendly unavailable results.
+- Added in-memory active-module configuration that rejects `coming_soon` and
+  disabled modules without changing current settings.
+- Registered 11 Phase 1 placeholders across embedding, vector store,
+  retrieval, evaluation, and visualization categories.
+- Added standalone FastAPI endpoints:
+  - `GET /health`
+  - `GET /api/modules`
+  - `GET /api/modules/health`
+  - `GET /api/modules/{category}`
+  - `PATCH /api/settings/active-modules`
+- Reused the module router in the Hermes dashboard plugin.
+- Added dashboard module cards with localized `coming_soon` /
+  `敬请期待` status.
+- Added standard-library unit and API tests.
 
 ## Not Implemented
 
-- 
+- No Phase 2 tables, migrations, raw messages, documents, chunks, embeddings,
+  jobs, or retrieval logs.
+- No persistent active-module settings; Phase 1 configuration is process
+  memory only.
+- No placeholder module is activated or connected to the legacy VecMem
+  implementation.
+- No full Hermes browser session was run because the Hermes dashboard host and
+  plugin SDK were not started in this worktree.
 
 ## Files Changed
 
-- 
+- `vecmem/core/`: registry, configuration, and default placeholder metadata.
+- `vecmem/console_api/`: standalone FastAPI app and reusable module routes.
+- `vecmem/tests/`: registry, API, dashboard route, and UI source checks.
+- `vecmem/plugins/vecmem-manager/dashboard/`: API reuse and module status cards.
+- `vecmem/README.md`, `vecmem/README.zh-CN.md`: local run and API instructions.
+- `vecmem/requirements.txt`: FastAPI and Uvicorn runtime dependencies.
+- `vecmem/.gitignore`: allow committed tests.
 
 ## Verification
 
-- Commands run:
-- Tests passed:
-- Known failures:
+- `python -m unittest discover -s .\vecmem\tests -v`
+  - 13 tests passed, 0 failures.
+- `python -m compileall -q .\vecmem`
+  - Passed.
+- `node --check .\vecmem\plugins\vecmem-manager\dashboard\dist\index.js`
+  - Passed.
+- `git diff --cached --check`
+  - Passed before the implementation commit.
+- Real Uvicorn HTTP check on an ephemeral localhost port:
+  - `/health` returned HTTP 200 and `status=ok`.
+  - `/api/modules` returned HTTP 200 with 11 modules.
+  - activating `pgvector` returned HTTP 409 and `COMING_SOON`.
+- Known environment issue:
+  - Port `8765` was already occupied, so runtime verification used an
+    ephemeral free port. This did not affect application behavior.
 
 ## Git Review
 
@@ -34,9 +74,22 @@ git diff --stat main...HEAD
 git log --oneline main..HEAD
 ```
 
+Implementation review:
+
+```powershell
+git show --stat bb0eed7
+git diff main...bb0eed7
+```
+
 ## Risks and Follow-up
 
-- 
+- Active selections reset when the API process restarts. Persist them only
+  when the planned settings/data layer is introduced.
+- The dashboard API imports the shared `vecmem.console_api` package. Deployment
+  must keep the modular package and dashboard plugin in the same Python
+  environment.
+- Browser-level verification remains for integration with a running Hermes
+  dashboard host.
 
 ## Suggested Merge
 
@@ -53,13 +106,12 @@ git merge --no-ff phase/01-module-registry
 Before merge, remove the worktree and branch only after user approval:
 
 ```powershell
-git worktree remove .worktrees/phase-01-module-registry
+git worktree remove C:\Users\30783\.codex\worktrees\5002\workspace4-unirag
 git branch -d phase/01-module-registry
 ```
 
 After merge, prefer a non-destructive revert:
 
 ```powershell
-git revert <merge-commit>
+git revert -m 1 <merge-commit>
 ```
-
