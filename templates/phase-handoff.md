@@ -7,6 +7,7 @@
 - Worktree: `C:\Users\30783\.codex\worktrees\5002\workspace4-unirag`
 - Base commit: `7de779c56a6381bf3bef66935b40a4ac408ad1f8`
 - Implementation commit: `bb0eed7`
+- Dashboard decoupling fix: `72d8cd1`
 
 ## Implemented
 
