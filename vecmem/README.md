@@ -188,6 +188,50 @@ Active-module configuration is in memory only in Phase 1. Database persistence,
 migrations, raw messages, chunks, and embeddings are reserved for Phase 2 and
 later.
 
+### Minimal RAG vertical slice
+
+The console API now exposes a first working RAG path:
+
+```txt
+POST  /api/ingest/demo
+POST  /api/search/test
+GET   /api/rag/health
+```
+
+Configure the OpenAI-compatible embedding adapter with process environment
+variables. Do not store real keys in the repository:
+
+```bash
+VECMEM_EMBEDDING_API_BASE=https://example.test/v1
+VECMEM_EMBEDDING_API_KEY=<your-key>
+VECMEM_EMBEDDING_MODEL=<embedding-model>
+VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db
+```
+
+The minimal pipeline is:
+
+```txt
+ingest -> embed -> sqlite_blob vector store
+search -> semantic retrieve -> passthrough_reranker -> response
+```
+
+If embedding or vector search is unavailable, `/api/search/test` falls back to
+keyword retrieval and still passes results through `passthrough_reranker`.
+
+The stdio MCP adapter is available with:
+
+```bash
+python -m vecmem.interface_gateway.mcp_stdio_server
+```
+
+Tools:
+
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
+
 ---
 
 ## Project Structure

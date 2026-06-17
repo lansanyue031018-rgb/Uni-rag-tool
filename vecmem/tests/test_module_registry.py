@@ -65,10 +65,30 @@ class ModuleRegistryTests(unittest.TestCase):
         categories = {module.category for module in registry.list()}
 
         self.assertEqual(
-            {"embedding", "vectorstore", "retrieval", "evaluation", "visualization"},
+            {
+                "embedding",
+                "vectorstore",
+                "retrieval",
+                "rerank",
+                "evaluation",
+                "visualization",
+            },
             categories,
         )
-        self.assertTrue(all(module.status == "coming_soon" for module in registry.list()))
+        implemented = {
+            module.id: module.status
+            for module in registry.list()
+            if module.id
+            in {
+                "openai_compatible",
+                "sqlite_blob",
+                "keyword_search",
+                "semantic_search",
+                "passthrough_reranker",
+            }
+        }
+        self.assertTrue(implemented)
+        self.assertTrue(all(status == "experimental" for status in implemented.values()))
 
 
 class ModuleConfigurationTests(unittest.TestCase):
