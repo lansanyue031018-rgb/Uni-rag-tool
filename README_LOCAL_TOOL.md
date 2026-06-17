@@ -1,0 +1,147 @@
+# UniRAG 初期本地工具操作手册
+
+本文档面向当前阶段的本地试用包。它不是正式 Electron 桌面版，也不是生产部署版；当前目标是让本机快速启动 Vue 控制台、FastAPI 后端和 MCP stdio 服务。
+
+## 当前能力
+
+- Vue3 控制台：查看模块注册表、模块分类、后端连接状态。
+- FastAPI 后端：`/health`、`/api/modules`、`/api/rag/health`、`/api/ingest/demo`、`/api/search/test`。
+- RAG 最小纵切：文本入库、OpenAI-compatible embedding、SQLite BLOB 向量存储、语义召回、keyword fallback、直通 rerank 节点。
+- MCP stdio：`rag_health`、`rag_ingest_message`、`rag_search`。
+
+当前还不支持正式的 chunk 编辑、删除、re-embedding 管理、认证登录、审计日志和 Electron 安装包。
+
+## 电脑需要先安装
+
+- Python 3.11 或更新版本。
+- Node.js 20 或更新版本，包含 `npm`。
+- 可访问 embedding 上游的网络环境。
+
+## 快速启动网页控制台
+
+在项目根目录打开 PowerShell：
+
+```powershell
+.\scripts\run-local-tool.ps1
+```
+
+脚本会：
+
+1. 检查 Python、Node.js、npm。
+2. 安装 Python 依赖：`vecmem/requirements.txt`。
+3. 如果前端 `node_modules` 不存在，执行 `npm ci`。
+4. 启动 FastAPI：`http://127.0.0.1:8765`。
+5. 启动 Vite 控制台：`http://127.0.0.1:5173`。
+6. 自动打开浏览器。
+
+停止时回到 PowerShell 窗口按 Enter。
+
+## 配置 embedding
+
+不要把真实 key 写进仓库或 ZIP 包。运行前在当前 PowerShell 里设置：
+
+```powershell
+$env:VECMEM_EMBEDDING_API_BASE="https://api.xiaocaseai.com/v1"
+$env:VECMEM_EMBEDDING_API_KEY="<your-key>"
+$env:VECMEM_EMBEDDING_MODEL="Qwen/Qwen3-Embedding-8B"
+```
+
+如果不配置 embedding，系统仍可启动；入库不生成向量，检索会走 keyword fallback。
+
+默认 SQLite 数据库位置：
+
+```txt
+data/sqlite/rag-demo.db
+```
+
+如需改位置：
+
+```powershell
+$env:VECMEM_RAG_DB_PATH="D:\unirag-data\rag-demo.db"
+```
+
+## REST 快速测试
+
+启动网页控制台后，可在另一个 PowerShell 里测试：
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/ingest/demo `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"texts":["UniRAG 本地工具测试记忆"],"source":"manual"}'
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/search/test `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"query":"UniRAG 测试","top_k":3}'
+```
+
+## 启动 MCP 服务
+
+在项目根目录运行：
+
+```powershell
+.\scripts\run-mcp-server.ps1
+```
+
+Codex Desktop 的 `C:\Users\30783\.codex\config.toml` 可加入：
+
+```toml
+[mcp_servers.unirag-rag]
+type = "stdio"
+command = "powershell"
+args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "E:/Codexprogram/workspace4-unirag/scripts/run-mcp-server.ps1"]
+cwd = "E:/Codexprogram/workspace4-unirag"
+enabled = true
+startup_timeout_sec = 10
+tool_timeout_sec = 90
+
+[mcp_servers.unirag-rag.env]
+VECMEM_RAG_DB_PATH = "E:/Codexprogram/workspace4-unirag/data/sqlite/rag-demo.db"
+VECMEM_EMBEDDING_API_BASE = "https://api.xiaocaseai.com/v1"
+VECMEM_EMBEDDING_API_KEY = "<your-key>"
+VECMEM_EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-8B"
+```
+
+保存后重启 Codex Desktop 或新开会话。
+
+## 哪些不是项目跑起来的运行文件
+
+这些文件或目录通常不需要放进初期工具包：
+
+- `.git/`：Git 版本库数据。
+- `.worktrees/`、`worktrees/`：本地派生工作树。
+- `.env`、`.env.*`：本地密钥和私有配置。
+- `node_modules/`：前端依赖缓存，可由 `npm ci` 重建。
+- `apps/console-web/dist/`：前端构建产物，可由 `npm run build` 重建。
+- `__pycache__/`、`.pytest_cache/`、`.mypy_cache/`、`.ruff_cache/`：测试和解释器缓存。
+- `.venv/`、`venv/`：本地 Python 虚拟环境。
+- `data/`、`*.db`、`*.db-wal`、`*.db-shm`：本地运行数据和 SQLite 数据库；是否备份取决于你是否要带走已有 RAG 记忆。
+- `vecmem/tests/`、`apps/console-web/src/**/*.test.ts`、`apps/console-web/src/test/`：测试文件，运行工具不需要。
+- `specs/`、`templates/`、`BOOTSTRAP.md`、`AGENTS.md`、`agent.md`、`skill.md`、`docs/plans/`：开发规划和交接文件，运行工具不需要。
+
+本次 ZIP 包会保留运行源码、依赖清单、启动脚本和这份手册，不包含密钥、数据库、依赖缓存和 Git 历史。
+
+## 打包
+
+在项目根目录运行：
+
+```powershell
+.\scripts\package-local-tool.ps1
+```
+
+默认输出到当前用户的下载目录，文件名类似：
+
+```txt
+UniRAG-local-tool-20260617-223000.zip
+```
+
+解压后进入目录，按本文档的“快速启动网页控制台”运行即可。
+
+## 安全边界
+
+当前 Phase 02A 尚未加入认证。只建议本机 `127.0.0.1` 使用。临时内网展示可以把脚本参数改为 `-HostAddress 0.0.0.0`，但必须用系统防火墙限制访问，不要暴露到公网。
