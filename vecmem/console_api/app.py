@@ -10,9 +10,11 @@ from .modules import (
     default_registry,
     module_registry_health_payload,
 )
+from .rag import create_rag_router
 
 app = FastAPI(title="Hermes VecMem RAG Console", version="0.1.0")
 app.include_router(create_modules_router())
+app.include_router(create_rag_router())
 
 
 @app.get("/health", tags=["health"])

@@ -51,7 +51,14 @@ class ModulesApiTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertGreaterEqual(payload["count"], 5)
         self.assertEqual(
-            {"embedding", "vectorstore", "retrieval", "evaluation", "visualization"},
+            {
+                "embedding",
+                "vectorstore",
+                "retrieval",
+                "rerank",
+                "evaluation",
+                "visualization",
+            },
             set(payload["categories"]),
         )
 

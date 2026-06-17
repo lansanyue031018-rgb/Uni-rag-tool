@@ -23,10 +23,28 @@ def _placeholder(
     )
 
 
+def _implemented(
+    module_id: str,
+    name: str,
+    category: str,
+    description: str,
+    capabilities: list[str],
+) -> ModuleInfo:
+    return ModuleInfo(
+        id=module_id,
+        name=name,
+        category=category,
+        status="experimental",
+        description=description,
+        config_schema={"type": "object", "properties": {}},
+        capabilities=capabilities,
+    )
+
+
 def build_default_registry() -> ModuleRegistry:
     registry = ModuleRegistry()
     modules = [
-        _placeholder(
+        _implemented(
             "openai_compatible",
             "OpenAI Compatible Embedding",
             "embedding",
@@ -40,7 +58,7 @@ def build_default_registry() -> ModuleRegistry:
             "Local sentence-transformers embedding adapter.",
             ["embed", "local"],
         ),
-        _placeholder(
+        _implemented(
             "sqlite_blob",
             "SQLite BLOB Vector Store",
             "vectorstore",
@@ -61,19 +79,26 @@ def build_default_registry() -> ModuleRegistry:
             "PostgreSQL pgvector storage adapter.",
             ["write", "delete", "search", "health"],
         ),
-        _placeholder(
+        _implemented(
             "keyword_search",
             "Keyword Search",
             "retrieval",
             "FTS and keyword retrieval strategy.",
             ["keyword", "fts"],
         ),
-        _placeholder(
+        _implemented(
             "semantic_search",
             "Semantic Search",
             "retrieval",
             "Vector semantic retrieval strategy.",
             ["semantic"],
+        ),
+        _implemented(
+            "passthrough_reranker",
+            "Passthrough Reranker",
+            "rerank",
+            "Observable no-op reranker for retrieve -> rerank -> response.",
+            ["rerank", "passthrough"],
         ),
         _placeholder(
             "hybrid_search",
