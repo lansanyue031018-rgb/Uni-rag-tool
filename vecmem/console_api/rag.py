@@ -16,6 +16,14 @@ class DemoIngestBody(BaseModel):
     source: str = "demo"
 
 
+class MessageIngestBody(BaseModel):
+    content: str
+    source: str = "console-web"
+    role: str = "user"
+    metadata: dict[str, object] = Field(default_factory=dict)
+    created_at: str | None = None
+
+
 class SearchTestBody(BaseModel):
     query: str
     top_k: int = 5
@@ -44,6 +52,16 @@ def create_rag_router(
     @router.post("/ingest/demo")
     async def ingest_demo(body: DemoIngestBody) -> dict[str, object]:
         return service_factory().ingest_demo(texts=body.texts, source=body.source)
+
+    @router.post("/ingest/message")
+    async def ingest_message(body: MessageIngestBody) -> dict[str, object]:
+        return service_factory().ingest_message(
+            content=body.content,
+            source=body.source,
+            role=body.role,
+            metadata=body.metadata,
+            created_at=body.created_at,
+        )
 
     @router.post("/search/test")
     async def search_test(body: SearchTestBody) -> dict[str, object]:

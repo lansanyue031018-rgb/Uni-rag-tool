@@ -109,10 +109,51 @@ class SQLiteBlobVectorStore:
             """
         )
         self._migrate_columns()
+        self._create_indexes()
         self._conn.commit()
 
     def _migrate_columns(self) -> None:
+        raw_columns = self._column_names("raw_messages")
+        if "content_hash" not in raw_columns:
+            self._conn.execute("ALTER TABLE raw_messages ADD COLUMN content_hash TEXT")
+        if "metadata_json" not in raw_columns:
+            self._conn.execute(
+                "ALTER TABLE raw_messages ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "updated_at" not in raw_columns:
+            self._conn.execute("ALTER TABLE raw_messages ADD COLUMN updated_at TEXT")
+        if "raw_md_path" not in raw_columns:
+            self._conn.execute("ALTER TABLE raw_messages ADD COLUMN raw_md_path TEXT")
+
+        document_columns = self._column_names("documents")
+        if "raw_message_id" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN raw_message_id TEXT")
+        if "doc_type" not in document_columns:
+            self._conn.execute(
+                "ALTER TABLE documents ADD COLUMN doc_type TEXT NOT NULL DEFAULT 'demo'"
+            )
+        if "title" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN title TEXT")
+        if "source_uri" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN source_uri TEXT")
+        if "md_path" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN md_path TEXT")
+        if "metadata_json" not in document_columns:
+            self._conn.execute(
+                "ALTER TABLE documents ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "content_hash" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN content_hash TEXT")
+        if "updated_at" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN updated_at TEXT")
+        if "deleted_at" not in document_columns:
+            self._conn.execute("ALTER TABLE documents ADD COLUMN deleted_at TEXT")
+
         chunk_columns = self._column_names("chunks")
+        if "raw_message_id" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN raw_message_id TEXT")
+        if "char_count" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN char_count INTEGER")
         if "status" not in chunk_columns:
             self._conn.execute(
                 "ALTER TABLE chunks ADD COLUMN status TEXT NOT NULL DEFAULT 'embedded'"
@@ -136,21 +177,69 @@ class SQLiteBlobVectorStore:
         if "error_message" not in embedding_columns:
             self._conn.execute("ALTER TABLE embeddings ADD COLUMN error_message TEXT")
 
-        rows = self._conn.execute(
-            "SELECT id, content, created_at FROM chunks WHERE updated_at IS NULL OR content_hash IS NULL"
+        raw_rows = self._conn.execute(
+            "SELECT id, content, created_at FROM raw_messages WHERE updated_at IS NULL OR content_hash IS NULL"
         ).fetchall()
-        for row in rows:
+        for row in raw_rows:
             self._conn.execute(
                 """
-                UPDATE chunks
+                UPDATE raw_messages
                 SET updated_at = COALESCE(updated_at, ?),
                     content_hash = COALESCE(content_hash, ?)
                 WHERE id = ?
                 """,
                 (row["created_at"], content_hash(str(row["content"])), row["id"]),
             )
+        document_rows = self._conn.execute(
+            "SELECT id, content, created_at FROM documents WHERE updated_at IS NULL OR content_hash IS NULL"
+        ).fetchall()
+        for row in document_rows:
+            self._conn.execute(
+                """
+                UPDATE documents
+                SET updated_at = COALESCE(updated_at, ?),
+                    content_hash = COALESCE(content_hash, ?)
+                WHERE id = ?
+                """,
+                (row["created_at"], content_hash(str(row["content"])), row["id"]),
+            )
+        rows = self._conn.execute(
+            "SELECT id, content, created_at FROM chunks WHERE updated_at IS NULL OR content_hash IS NULL OR char_count IS NULL"
+        ).fetchall()
+        for row in rows:
+            self._conn.execute(
+                """
+                UPDATE chunks
+                SET updated_at = COALESCE(updated_at, ?),
+                    content_hash = COALESCE(content_hash, ?),
+                    char_count = COALESCE(char_count, ?)
+                WHERE id = ?
+                """,
+                (
+                    row["created_at"],
+                    content_hash(str(row["content"])),
+                    len(str(row["content"])),
+                    row["id"],
+                ),
+            )
         self._conn.execute(
             "UPDATE embeddings SET updated_at = created_at WHERE updated_at IS NULL"
+        )
+
+    def _create_indexes(self) -> None:
+        self._conn.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_raw_messages_source_hash
+                ON raw_messages(source, content_hash);
+            CREATE INDEX IF NOT EXISTS idx_documents_raw_message_id
+                ON documents(raw_message_id);
+            CREATE INDEX IF NOT EXISTS idx_documents_source_hash
+                ON documents(source, content_hash);
+            CREATE INDEX IF NOT EXISTS idx_chunks_raw_message_id
+                ON chunks(raw_message_id);
+            CREATE INDEX IF NOT EXISTS idx_chunks_content_hash
+                ON chunks(content_hash);
+            """
         )
 
     def _column_names(self, table: str) -> set[str]:
@@ -180,14 +269,32 @@ class SQLiteBlobVectorStore:
         content: str,
         source: str = "demo",
         role: str = "user",
+        metadata: dict[str, Any] | None = None,
+        created_at: str | None = None,
+        message_id: str | None = None,
+        raw_md_path: str | None = None,
     ) -> str:
-        message_id = f"raw_{uuid.uuid4().hex}"
+        message_id = message_id or f"raw_{uuid.uuid4().hex}"
+        now = created_at or utc_now()
         self._conn.execute(
             """
-            INSERT INTO raw_messages (id, source, role, content, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO raw_messages (
+                id, source, role, content, created_at, updated_at,
+                content_hash, metadata_json, raw_md_path
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (message_id, source, role, content, utc_now()),
+            (
+                message_id,
+                source,
+                role,
+                content,
+                now,
+                now,
+                content_hash(content),
+                json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True),
+                raw_md_path,
+            ),
         )
         self._conn.commit()
         return message_id
@@ -199,39 +306,87 @@ class SQLiteBlobVectorStore:
         source: str = "demo",
         metadata: dict[str, Any] | None = None,
         status: str = "needs_embedding",
+        raw_message_id: str | None = None,
+        created_at: str | None = None,
+        md_path: str | None = None,
     ) -> dict[str, str]:
         document_id = f"doc_{uuid.uuid4().hex}"
         chunk_id = f"chunk_{uuid.uuid4().hex}"
-        now = utc_now()
+        now = created_at or utc_now()
+        metadata_json = json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True)
+        digest = content_hash(content)
         self._conn.execute(
             """
-            INSERT INTO documents (id, source, content, created_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO documents (
+                id, source, content, created_at, updated_at, raw_message_id,
+                doc_type, md_path, metadata_json, content_hash
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (document_id, source, content, now),
+            (
+                document_id,
+                source,
+                content,
+                now,
+                now,
+                raw_message_id,
+                "raw_message" if raw_message_id else "demo",
+                md_path,
+                metadata_json,
+                digest,
+            ),
         )
         self._conn.execute(
             """
             INSERT INTO chunks (
                 id, document_id, content, chunk_index, metadata_json,
-                created_at, updated_at, content_hash, status
+                created_at, updated_at, raw_message_id, content_hash, char_count, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 chunk_id,
                 document_id,
                 content,
                 0,
-                json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True),
+                metadata_json,
                 now,
                 now,
-                content_hash(content),
+                raw_message_id,
+                digest,
+                len(content),
                 status,
             ),
         )
         self._conn.commit()
         return {"document_id": document_id, "chunk_id": chunk_id}
+
+    def find_active_chunk_by_content_hash(
+        self,
+        *,
+        source: str,
+        content_hash_value: str,
+    ) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT
+                chunks.id AS chunk_id,
+                chunks.document_id AS document_id,
+                chunks.raw_message_id AS raw_message_id,
+                chunks.content_hash AS content_hash,
+                chunks.status AS status
+            FROM chunks
+            JOIN documents ON documents.id = chunks.document_id
+            WHERE documents.source = ?
+                AND chunks.content_hash = ?
+                AND chunks.deleted_at IS NULL
+                AND documents.deleted_at IS NULL
+            ORDER BY chunks.created_at ASC
+            LIMIT 1
+            """,
+            (source, content_hash_value),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
     def upsert_embedding(
         self,
@@ -389,6 +544,7 @@ class SQLiteBlobVectorStore:
             SELECT
                 chunks.id AS chunk_id,
                 chunks.document_id AS document_id,
+                chunks.raw_message_id AS raw_message_id,
                 chunks.content AS content,
                 chunks.chunk_index AS chunk_index,
                 chunks.metadata_json AS metadata_json,
@@ -419,6 +575,7 @@ class SQLiteBlobVectorStore:
             SELECT
                 chunks.id AS chunk_id,
                 chunks.document_id AS document_id,
+                chunks.raw_message_id AS raw_message_id,
                 chunks.content AS content,
                 chunks.chunk_index AS chunk_index,
                 chunks.metadata_json AS metadata_json,
@@ -519,6 +676,7 @@ class SQLiteBlobVectorStore:
         return {
             "chunk_id": row["chunk_id"],
             "document_id": row["document_id"],
+            "raw_message_id": row["raw_message_id"],
             "content_preview": content[:180],
             "char_count": len(content),
             "chunk_index": row["chunk_index"],

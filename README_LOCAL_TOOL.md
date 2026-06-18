@@ -1,5 +1,16 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 03 formal ingest update
+
+The local tool now has a durable ingest path:
+
+- `POST /api/ingest/message` writes `raw_messages`, `documents`, and `chunks`
+- same `source + content_hash` records a new raw message but does not create a duplicate chunk
+- raw content is appended to daily markdown under `VECMEM_RAW_MD_DIR`
+- `POST /api/ingest/demo` remains available and delegates to the formal ingest service
+- the Vue RAG panel uses `/api/ingest/message`
+- MCP keeps `rag_ingest_message`, now backed by the same formal ingest service
+
 ## Phase 02B RAG admin update
 
 The local tool now includes a RAG admin panel in the Vue console:
@@ -21,7 +32,7 @@ The MCP stdio surface is intentionally unchanged for this phase:
 ## 当前能力
 
 - Vue3 控制台：查看模块注册表、模块分类、后端连接状态。
-- FastAPI 后端：`/health`、`/api/modules`、`/api/rag/health`、`/api/ingest/demo`、`/api/search/test`。
+- FastAPI 后端：`/health`、`/api/modules`、`/api/rag/health`、`/api/ingest/message`、`/api/ingest/demo`、`/api/search/test`。
 - RAG 最小纵切：文本入库、OpenAI-compatible embedding、SQLite BLOB 向量存储、语义召回、keyword fallback、直通 rerank 节点。
 - MCP stdio：`rag_health`、`rag_ingest_message`、`rag_search`。
 
@@ -75,6 +86,7 @@ data/sqlite/rag-demo.db
 
 ```dotenv
 VECMEM_RAG_DB_PATH=D:\unirag-data\rag-demo.db
+VECMEM_RAW_MD_DIR=D:\unirag-data\raw-md
 ```
 
 ## REST 快速测试
@@ -85,10 +97,10 @@ VECMEM_RAG_DB_PATH=D:\unirag-data\rag-demo.db
 Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
 
 Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/ingest/demo `
+  -Uri http://127.0.0.1:8765/api/ingest/message `
   -Method Post `
   -ContentType "application/json" `
-  -Body '{"texts":["UniRAG 本地工具测试记忆"],"source":"manual"}'
+  -Body '{"content":"UniRAG local tool test memory","source":"manual","role":"user","metadata":{"surface":"manual-rest"}}'
 
 Invoke-RestMethod `
   -Uri http://127.0.0.1:8765/api/search/test `
@@ -119,6 +131,7 @@ tool_timeout_sec = 90
 
 [mcp_servers.unirag-rag.env]
 VECMEM_RAG_DB_PATH = "E:/Codexprogram/workspace4-unirag/data/sqlite/rag-demo.db"
+VECMEM_RAW_MD_DIR = "E:/Codexprogram/workspace4-unirag/data/raw-md"
 VECMEM_EMBEDDING_API_BASE = "https://api.xiaocaseai.com/v1"
 VECMEM_EMBEDDING_API_KEY = "<your-key>"
 VECMEM_EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-8B"

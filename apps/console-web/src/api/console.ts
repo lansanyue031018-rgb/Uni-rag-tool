@@ -53,14 +53,27 @@ export function fetchRagHealth(baseUrl: string): Promise<RagHealth> {
   return requestJson<RagHealth>(endpoint(baseUrl, "/api/rag/health"));
 }
 
+export function ingestMessage(
+  baseUrl: string,
+  text: string,
+): Promise<RagIngestResponse> {
+  return sendJson<RagIngestResponse>(
+    endpoint(baseUrl, "/api/ingest/message"),
+    "POST",
+    {
+      content: text,
+      source: "console-web",
+      role: "user",
+      metadata: { surface: "rag_admin_panel" },
+    },
+  );
+}
+
 export function ingestDemoText(
   baseUrl: string,
   text: string,
 ): Promise<RagIngestResponse> {
-  return sendJson<RagIngestResponse>(endpoint(baseUrl, "/api/ingest/demo"), "POST", {
-    texts: [text],
-    source: "console-web",
-  });
+  return ingestMessage(baseUrl, text);
 }
 
 export function searchRag(

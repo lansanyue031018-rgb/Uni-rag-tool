@@ -19,13 +19,18 @@ from vecmem.vectorstores.sqlite_blob import SQLiteBlobVectorStore
 class FakeEmbedder:
     model = "fake-embedding"
 
+    def __init__(self) -> None:
+        self._counter = 0
+
     def health(self) -> dict[str, object]:
         return {"ok": True, "adapter": "fake", "model": self.model}
 
     def embed(self, texts: list[str]):
         vectors = []
-        for index, text in enumerate(texts):
+        for text in texts:
             lower = text.lower()
+            index = self._counter
+            self._counter += 1
             vectors.append(
                 type(
                     "EmbeddingVector",
@@ -91,9 +96,87 @@ class RagRuntimeTests(unittest.TestCase):
         service = RagService(
             store=SQLiteBlobVectorStore(self.db_path),
             embedder=embedder or FakeEmbedder(),
+            raw_md_dir=str(Path(self.tmpdir.name) / "raw-md"),
         )
         self.addCleanup(service.close)
         return service
+
+    def test_formal_ingest_writes_traceable_rows_and_daily_markdown(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_message(
+            content="alpha formal ingest memory",
+            source="mcp",
+            role="assistant",
+            metadata={"thread": "phase-03"},
+            created_at="2026-06-19T10:30:00+00:00",
+        )
+
+        self.assertTrue(ingest["ok"])
+        self.assertFalse(ingest["duplicate"])
+        self.assertEqual(1, ingest["ingested"])
+        self.assertTrue(Path(str(ingest["raw_md_path"])).exists())
+        self.assertIn(
+            "alpha formal ingest memory",
+            Path(str(ingest["raw_md_path"])).read_text(encoding="utf-8"),
+        )
+
+        raw_row = service.store._conn.execute(
+            "SELECT source, role, content_hash, metadata_json FROM raw_messages WHERE id = ?",
+            (ingest["raw_message_id"],),
+        ).fetchone()
+        document_row = service.store._conn.execute(
+            "SELECT raw_message_id, md_path, content_hash FROM documents WHERE id = ?",
+            (ingest["document_id"],),
+        ).fetchone()
+        chunk_row = service.store._conn.execute(
+            "SELECT raw_message_id, status, metadata_json, content_hash FROM chunks WHERE id = ?",
+            (ingest["chunk_id"],),
+        ).fetchone()
+
+        self.assertEqual("mcp", raw_row["source"])
+        self.assertEqual("assistant", raw_row["role"])
+        self.assertEqual(raw_row["content_hash"], document_row["content_hash"])
+        self.assertEqual(raw_row["content_hash"], chunk_row["content_hash"])
+        self.assertEqual(ingest["raw_message_id"], document_row["raw_message_id"])
+        self.assertEqual(ingest["raw_message_id"], chunk_row["raw_message_id"])
+        self.assertEqual(str(ingest["raw_md_path"]), document_row["md_path"])
+        self.assertEqual("embedded", chunk_row["status"])
+        self.assertEqual("phase-03", json.loads(raw_row["metadata_json"])["thread"])
+        self.assertEqual(
+            ingest["raw_message_id"],
+            json.loads(chunk_row["metadata_json"])["raw_message_id"],
+        )
+
+    def test_duplicate_ingest_records_raw_message_without_new_chunk(self) -> None:
+        service = self.build_service()
+        first = service.ingest_message(
+            content="alpha duplicate memory",
+            source="mcp",
+            created_at="2026-06-19T11:00:00+00:00",
+        )
+        second = service.ingest_message(
+            content="alpha duplicate memory",
+            source="mcp",
+            created_at="2026-06-19T11:01:00+00:00",
+        )
+
+        self.assertTrue(second["ok"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(0, second["ingested"])
+        self.assertEqual(first["chunk_id"], second["chunk_id"])
+        self.assertEqual(1, service.list_chunks()["count"])
+        raw_count = service.store._conn.execute(
+            "SELECT COUNT(*) FROM raw_messages"
+        ).fetchone()[0]
+        chunk_count = service.store._conn.execute(
+            "SELECT COUNT(*) FROM chunks"
+        ).fetchone()[0]
+        archive_text = Path(str(second["raw_md_path"])).read_text(encoding="utf-8")
+
+        self.assertEqual(2, raw_count)
+        self.assertEqual(1, chunk_count)
+        self.assertIn(str(first["raw_message_id"]), archive_text)
+        self.assertIn(str(second["raw_message_id"]), archive_text)
 
     def test_ingest_writes_chunks_and_vectors_then_semantic_searches(self) -> None:
         service = self.build_service()
@@ -181,6 +264,7 @@ class RagApiTests(unittest.TestCase):
             service = RagService(
                 store=SQLiteBlobVectorStore(str(Path(tmpdir) / "api.db")),
                 embedder=FakeEmbedder(),
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
             )
             try:
                 app = FastAPI()
@@ -191,6 +275,15 @@ class RagApiTests(unittest.TestCase):
                 ingest = client.post(
                     "/api/ingest/demo",
                     json={"texts": ["alpha API memory", "beta API memory"]},
+                )
+                formal_ingest = client.post(
+                    "/api/ingest/message",
+                    json={
+                        "content": "gamma API memory",
+                        "source": "api-test",
+                        "role": "user",
+                        "metadata": {"case": "formal"},
+                    },
                 )
                 search = client.post(
                     "/api/search/test",
@@ -209,10 +302,12 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual("ok", health.json()["status"])
                 self.assertEqual(200, ingest.status_code)
                 self.assertTrue(ingest.json()["embedding"]["ok"])
+                self.assertEqual(200, formal_ingest.status_code)
+                self.assertFalse(formal_ingest.json()["duplicate"])
                 self.assertEqual(200, search.status_code)
                 self.assertEqual("semantic", search.json()["mode"])
                 self.assertEqual(200, chunks.status_code)
-                self.assertEqual(2, chunks.json()["count"])
+                self.assertEqual(3, chunks.json()["count"])
                 self.assertEqual(200, chunk.status_code)
                 self.assertEqual(chunk_id, chunk.json()["chunk"]["chunk_id"])
                 self.assertEqual(200, update.status_code)
@@ -229,6 +324,7 @@ class McpServerTests(unittest.TestCase):
             service = RagService(
                 store=SQLiteBlobVectorStore(str(Path(tmpdir) / "mcp.db")),
                 embedder=FakeEmbedder(),
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
             )
             try:
                 server = McpStdioServer(lambda: service)

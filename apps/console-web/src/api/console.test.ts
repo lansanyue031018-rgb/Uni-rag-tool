@@ -8,6 +8,7 @@ import {
   fetchModules,
   fetchRagHealth,
   ingestDemoText,
+  ingestMessage,
   reembedChunk,
   searchRag,
   updateChunk,
@@ -85,7 +86,7 @@ describe("Console API", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await fetchRagHealth("http://127.0.0.1:8765");
-    await ingestDemoText("http://127.0.0.1:8765", "alpha");
+    await ingestMessage("http://127.0.0.1:8765", "alpha");
     await searchRag("http://127.0.0.1:8765", "alpha", 3);
     await fetchChunks("http://127.0.0.1:8765");
     await fetchChunk("http://127.0.0.1:8765", "chunk_1");
@@ -100,10 +101,15 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "http://127.0.0.1:8765/api/ingest/demo",
+      "http://127.0.0.1:8765/api/ingest/message",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ texts: ["alpha"], source: "console-web" }),
+        body: JSON.stringify({
+          content: "alpha",
+          source: "console-web",
+          role: "user",
+          metadata: { surface: "rag_admin_panel" },
+        }),
       }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -141,6 +147,23 @@ describe("Console API", () => {
       8,
       "http://127.0.0.1:8765/api/chunks/chunk_1",
       expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("keeps the old ingest helper as a formal ingest alias", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await ingestDemoText("http://127.0.0.1:8765", "alpha");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:8765/api/ingest/message",
+      expect.objectContaining({ method: "POST" }),
     );
   });
 });
