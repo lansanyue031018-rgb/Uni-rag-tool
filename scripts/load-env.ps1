@@ -11,7 +11,8 @@ foreach ($Name in @(
     "VECMEM_EMBEDDING_API_KEY",
     "VECMEM_EMBEDDING_MODEL",
     "VECMEM_EMBEDDING_TIMEOUT_SECONDS",
-    "VECMEM_RAG_DB_PATH"
+    "VECMEM_RAG_DB_PATH",
+    "VECMEM_RAW_MD_DIR"
 )) {
     if ([Environment]::GetEnvironmentVariable($Name, "Process")) {
         $ProtectedNames[$Name] = $true
@@ -69,6 +70,15 @@ if ($DbPath -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
     [Environment]::SetEnvironmentVariable(
         "VECMEM_RAG_DB_PATH",
         (Join-Path $Root $DbPath),
+        "Process"
+    )
+}
+
+$RawMdDir = [Environment]::GetEnvironmentVariable("VECMEM_RAW_MD_DIR", "Process")
+if ($RawMdDir -and -not [System.IO.Path]::IsPathRooted($RawMdDir)) {
+    [Environment]::SetEnvironmentVariable(
+        "VECMEM_RAW_MD_DIR",
+        (Join-Path $Root $RawMdDir),
         "Process"
     )
 }

@@ -7,7 +7,7 @@ import {
   fetchChunk,
   fetchChunks,
   fetchRagHealth,
-  ingestDemoText,
+  ingestMessage,
   reembedChunk,
   searchRag,
   updateChunk,
@@ -80,12 +80,16 @@ async function ingest(): Promise<void> {
   }
   isWorking.value = true;
   try {
-    const result = await ingestDemoText(runtimeConfig.apiBaseUrl, text);
+    const result = await ingestMessage(runtimeConfig.apiBaseUrl, text);
     if (!result.ok) {
       throw new Error(result.message ?? "Ingest failed.");
     }
-    setMessage(`Ingested ${result.ingested} chunk(s).`);
-    selectedChunkId.value = result.chunk_ids[0] ?? selectedChunkId.value;
+    setMessage(
+      result.duplicate
+        ? "Duplicate content recorded without creating a new chunk."
+        : `Ingested ${result.ingested} chunk(s).`,
+    );
+    selectedChunkId.value = result.chunk_id ?? result.chunk_ids[0] ?? selectedChunkId.value;
     await refreshChunks();
   } catch (error) {
     setError(error);

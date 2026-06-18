@@ -9,6 +9,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class RagRuntimeConfig:
     db_path: str
+    raw_md_dir: str
     embedding_api_base: str | None
     embedding_api_key: str | None
     embedding_model: str | None
@@ -18,6 +19,7 @@ class RagRuntimeConfig:
     def from_env(cls) -> "RagRuntimeConfig":
         return cls(
             db_path=os.environ.get("VECMEM_RAG_DB_PATH", "data/sqlite/rag-demo.db"),
+            raw_md_dir=os.environ.get("VECMEM_RAW_MD_DIR", "data/raw-md"),
             embedding_api_base=os.environ.get("VECMEM_EMBEDDING_API_BASE"),
             embedding_api_key=os.environ.get("VECMEM_EMBEDDING_API_KEY"),
             embedding_model=os.environ.get("VECMEM_EMBEDDING_MODEL"),

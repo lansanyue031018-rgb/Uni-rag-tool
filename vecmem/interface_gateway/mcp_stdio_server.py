@@ -24,13 +24,15 @@ def tool_definitions() -> list[JSON]:
         },
         {
             "name": "rag_ingest_message",
-            "description": "Ingest one or more demo messages into the local RAG store.",
+            "description": "Ingest one or more messages into the local RAG store.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "text": {"type": "string"},
                     "texts": {"type": "array", "items": {"type": "string"}},
                     "source": {"type": "string"},
+                    "role": {"type": "string"},
+                    "metadata": {"type": "object"},
                 },
             },
         },
@@ -96,9 +98,13 @@ class McpStdioServer:
             if not texts:
                 text = arguments.get("text")
                 texts = [text] if isinstance(text, str) else []
-            result = service.ingest_demo(
+            result = service.ingest_messages(
                 texts=[str(text) for text in texts],
                 source=str(arguments.get("source") or "mcp"),
+                role=str(arguments.get("role") or "user"),
+                metadata=arguments.get("metadata")
+                if isinstance(arguments.get("metadata"), dict)
+                else None,
             )
             return {"content": _json_text(result), "isError": not bool(result.get("ok"))}
         if name == "rag_search":

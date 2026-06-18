@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Protocol
 
 from vecmem.embedding.openai_compatible import (
@@ -10,7 +14,7 @@ from vecmem.embedding.openai_compatible import (
     OpenAICompatibleEmbedder,
 )
 from vecmem.retrieval.rerank import PassthroughReranker
-from vecmem.vectorstores.sqlite_blob import SQLiteBlobVectorStore
+from vecmem.vectorstores.sqlite_blob import SQLiteBlobVectorStore, content_hash
 
 from .config import RagRuntimeConfig
 
@@ -33,11 +37,13 @@ class RagService:
         embedder: Embedder | None,
         reranker: PassthroughReranker | None = None,
         embedding_config_error: str | None = None,
+        raw_md_dir: str = "data/raw-md",
     ) -> None:
         self.store = store
         self.embedder = embedder
         self.reranker = reranker or PassthroughReranker()
         self.embedding_config_error = embedding_config_error
+        self.raw_md_dir = Path(raw_md_dir)
 
     def close(self) -> None:
         self.store.close()
@@ -71,6 +77,16 @@ class RagService:
         texts: list[str],
         source: str = "demo",
     ) -> dict[str, object]:
+        return self.ingest_messages(texts=texts, source=source, role="user")
+
+    def ingest_messages(
+        self,
+        *,
+        texts: list[str],
+        source: str = "demo",
+        role: str = "user",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, object]:
         clean_texts = [text.strip() for text in texts if text and text.strip()]
         if not clean_texts:
             return {
@@ -80,44 +96,206 @@ class RagService:
             }
 
         chunk_ids: list[str] = []
+        raw_message_ids: list[str] = []
+        duplicate_count = 0
+        message_results: list[dict[str, object]] = []
+        embedding_records: list[dict[str, object]] = []
+        embedding_errors: list[str] = []
         for text in clean_texts:
-            raw_message_id = self.store.add_raw_message(content=text, source=source)
-            ids = self.store.add_document_with_chunk(
+            result = self.ingest_message(
                 content=text,
                 source=source,
-                metadata={"raw_message_id": raw_message_id},
+                role=role,
+                metadata=metadata,
             )
-            chunk_ids.append(ids["chunk_id"])
-
-        embedding_records: list[dict[str, object]] = []
-        embedding_error: str | None = None
-        if self.embedder is None:
-            embedding_error = self.embedding_config_error or "embedding is not configured"
-        else:
-            try:
-                vectors = self.embedder.embed(clean_texts)
-                for chunk_id, vector in zip(chunk_ids, vectors):
-                    embedding_records.append(
-                        self.store.upsert_embedding(
-                            chunk_id=chunk_id,
-                            embedding_id=vector.embedding_id,
-                            model_id=vector.model_id,
-                            vector=vector.vector,
-                        )
+            message_results.append(result)
+            raw_message_id = result.get("raw_message_id")
+            if isinstance(raw_message_id, str):
+                raw_message_ids.append(raw_message_id)
+            chunk_id = result.get("chunk_id")
+            if isinstance(chunk_id, str):
+                chunk_ids.append(chunk_id)
+            if result.get("duplicate"):
+                duplicate_count += 1
+            embedding = result.get("embedding")
+            if isinstance(embedding, dict):
+                records = embedding.get("records")
+                if isinstance(records, list):
+                    embedding_records.extend(
+                        record for record in records if isinstance(record, dict)
                     )
-            except Exception as exc:  # pragma: no cover - exact upstream errors vary
-                embedding_error = str(exc)
+                error = embedding.get("error")
+                if isinstance(error, str) and error:
+                    embedding_errors.append(error)
+
+        embedding_error = "; ".join(dict.fromkeys(embedding_errors)) or None
 
         return {
             "ok": True,
-            "ingested": len(chunk_ids),
+            "ingested": sum(int(result.get("ingested") or 0) for result in message_results),
+            "duplicate_count": duplicate_count,
             "chunk_ids": chunk_ids,
+            "raw_message_ids": raw_message_ids,
+            "messages": message_results,
             "embedding": {
                 "ok": embedding_error is None,
                 "error": embedding_error,
                 "records": embedding_records,
             },
         }
+
+    def ingest_message(
+        self,
+        *,
+        content: str,
+        source: str = "demo",
+        role: str = "user",
+        metadata: dict[str, Any] | None = None,
+        created_at: str | None = None,
+    ) -> dict[str, object]:
+        clean_content = content.strip()
+        if not clean_content:
+            return {
+                "ok": False,
+                "code": "EMPTY_INGEST",
+                "message": "content must be non-empty",
+            }
+        clean_source = source.strip() or "demo"
+        clean_role = role.strip() or "user"
+        safe_metadata = metadata if isinstance(metadata, dict) else {}
+        created = self._normalize_created_at(created_at)
+        created_iso = created.isoformat()
+        digest = content_hash(clean_content)
+        existing = self.store.find_active_chunk_by_content_hash(
+            source=clean_source,
+            content_hash_value=digest,
+        )
+
+        raw_message_id = f"raw_{uuid.uuid4().hex}"
+        raw_md_path = self._append_daily_markdown(
+            message_id=raw_message_id,
+            content=clean_content,
+            source=clean_source,
+            role=clean_role,
+            metadata=safe_metadata,
+            content_hash_value=digest,
+            created_at=created,
+        )
+        self.store.add_raw_message(
+            content=clean_content,
+            source=clean_source,
+            role=clean_role,
+            metadata=safe_metadata,
+            created_at=created_iso,
+            message_id=raw_message_id,
+            raw_md_path=raw_md_path,
+        )
+
+        if existing is not None:
+            return {
+                "ok": True,
+                "duplicate": True,
+                "ingested": 0,
+                "raw_message_id": raw_message_id,
+                "chunk_id": existing["chunk_id"],
+                "chunk_ids": [existing["chunk_id"]],
+                "document_id": existing["document_id"],
+                "raw_md_path": raw_md_path,
+                "content_hash": digest,
+                "embedding": {"ok": True, "error": None, "records": []},
+            }
+
+        ids = self.store.add_document_with_chunk(
+            content=clean_content,
+            source=clean_source,
+            raw_message_id=raw_message_id,
+            created_at=created_iso,
+            md_path=raw_md_path,
+            metadata={
+                **safe_metadata,
+                "raw_message_id": raw_message_id,
+                "source": clean_source,
+                "role": clean_role,
+                "raw_md_path": raw_md_path,
+            },
+        )
+        embedding_records: list[dict[str, object]] = []
+        embedding_error: str | None = None
+        if self.embedder is None:
+            embedding_error = self.embedding_config_error or "embedding is not configured"
+        else:
+            try:
+                vector = self.embedder.embed([clean_content])[0]
+                embedding_records.append(
+                    self.store.upsert_embedding(
+                        chunk_id=ids["chunk_id"],
+                        embedding_id=vector.embedding_id,
+                        model_id=vector.model_id,
+                        vector=vector.vector,
+                    )
+                )
+            except Exception as exc:  # pragma: no cover - exact upstream errors vary
+                embedding_error = str(exc)
+
+        return {
+            "ok": True,
+            "duplicate": False,
+            "ingested": 1,
+            "raw_message_id": raw_message_id,
+            "document_id": ids["document_id"],
+            "chunk_id": ids["chunk_id"],
+            "chunk_ids": [ids["chunk_id"]],
+            "raw_md_path": raw_md_path,
+            "content_hash": digest,
+            "embedding": {
+                "ok": embedding_error is None,
+                "error": embedding_error,
+                "records": embedding_records,
+            },
+        }
+
+    def _normalize_created_at(self, value: str | None) -> datetime:
+        if not value:
+            return datetime.now(timezone.utc)
+        clean_value = value.strip()
+        if clean_value.endswith("Z"):
+            clean_value = f"{clean_value[:-1]}+00:00"
+        parsed = datetime.fromisoformat(clean_value)
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+
+    def _append_daily_markdown(
+        self,
+        *,
+        message_id: str,
+        content: str,
+        source: str,
+        role: str,
+        metadata: dict[str, Any],
+        content_hash_value: str,
+        created_at: datetime,
+    ) -> str:
+        day = created_at.date().isoformat()
+        archive_path = self.raw_md_dir / f"{day}.md"
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        is_new_file = not archive_path.exists()
+        with archive_path.open("a", encoding="utf-8", newline="\n") as handle:
+            if is_new_file:
+                handle.write(f"# {day}\n\n")
+            handle.write(f"## {message_id}\n")
+            handle.write(f"- time: {created_at.isoformat()}\n")
+            handle.write(f"- source: {source}\n")
+            handle.write(f"- role: {role}\n")
+            handle.write(f"- content_hash: {content_hash_value}\n")
+            if metadata:
+                handle.write(
+                    f"- metadata: {json.dumps(metadata, ensure_ascii=True, sort_keys=True)}\n"
+                )
+            handle.write("\n```text\n")
+            handle.write(content)
+            handle.write("\n```\n\n")
+        return str(archive_path)
 
     def list_chunks(self, *, limit: int = 50) -> dict[str, object]:
         chunks = self.store.list_chunks(limit=limit)
@@ -300,4 +478,5 @@ def build_default_rag_service(config: RagRuntimeConfig | None = None) -> RagServ
         store=store,
         embedder=embedder,
         embedding_config_error=embedding_config_error,
+        raw_md_dir=runtime_config.raw_md_dir,
     )

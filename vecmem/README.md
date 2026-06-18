@@ -193,6 +193,7 @@ later.
 The console API now exposes a first working RAG path:
 
 ```txt
+POST  /api/ingest/message
 POST  /api/ingest/demo
 POST  /api/search/test
 GET   /api/rag/health
@@ -211,14 +212,21 @@ VECMEM_EMBEDDING_API_BASE=https://example.test/v1
 VECMEM_EMBEDDING_API_KEY=<your-key>
 VECMEM_EMBEDDING_MODEL=<embedding-model>
 VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db
+VECMEM_RAW_MD_DIR=data/raw-md
 ```
 
 The minimal pipeline is:
 
 ```txt
-ingest -> embed -> sqlite_blob vector store
+ingest -> raw_messages/documents/chunks -> daily markdown -> embed -> sqlite_blob vector store
 search -> semantic retrieve -> passthrough_reranker -> response
 ```
+
+`POST /api/ingest/message` is the formal durable ingest path. It stores a raw
+message, appends the original content to `VECMEM_RAW_MD_DIR/YYYY-MM-DD.md`,
+creates traceable document and chunk rows, and deduplicates by
+`source + content_hash` before creating a new chunk. `POST /api/ingest/demo`
+is kept for compatibility and delegates to the same service path.
 
 If embedding or vector search is unavailable, `/api/search/test` falls back to
 keyword retrieval and still passes results through `passthrough_reranker`.

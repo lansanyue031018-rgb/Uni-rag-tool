@@ -62,6 +62,7 @@ export interface RagEmbeddingRecord {
 export interface RagChunk {
   chunk_id: string;
   document_id: string;
+  raw_message_id?: string | null;
   content_preview: string;
   content?: string;
   char_count: number;
@@ -96,7 +97,16 @@ export interface RagChunkResponse {
 export interface RagIngestResponse {
   ok: boolean;
   ingested: number;
+  duplicate?: boolean;
+  duplicate_count?: number;
+  raw_message_id?: string;
+  raw_message_ids?: string[];
+  document_id?: string;
+  chunk_id?: string;
   chunk_ids: string[];
+  raw_md_path?: string;
+  content_hash?: string;
+  messages?: Record<string, unknown>[];
   embedding: {
     ok: boolean;
     error: string | null;
