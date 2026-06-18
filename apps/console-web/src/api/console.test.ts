@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchConsoleHealth, fetchModules } from "./console";
+import {
+  deleteChunk,
+  fetchChunk,
+  fetchChunks,
+  fetchConsoleHealth,
+  fetchModules,
+  fetchRagHealth,
+  ingestDemoText,
+  reembedChunk,
+  searchRag,
+  updateChunk,
+} from "./console";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -61,6 +72,75 @@ describe("Console API", () => {
 
     await expect(fetchConsoleHealth("")).rejects.toThrow(
       "Console API request failed (503)",
+    );
+  });
+
+  it("calls the RAG management endpoints", async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchRagHealth("http://127.0.0.1:8765");
+    await ingestDemoText("http://127.0.0.1:8765", "alpha");
+    await searchRag("http://127.0.0.1:8765", "alpha", 3);
+    await fetchChunks("http://127.0.0.1:8765");
+    await fetchChunk("http://127.0.0.1:8765", "chunk_1");
+    await updateChunk("http://127.0.0.1:8765", "chunk_1", "edited");
+    await reembedChunk("http://127.0.0.1:8765", "chunk_1");
+    await deleteChunk("http://127.0.0.1:8765", "chunk_1");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:8765/api/rag/health",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:8765/api/ingest/demo",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ texts: ["alpha"], source: "console-web" }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "http://127.0.0.1:8765/api/search/test",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ query: "alpha", top_k: 3 }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      "http://127.0.0.1:8765/api/chunks?limit=50",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      5,
+      "http://127.0.0.1:8765/api/chunks/chunk_1",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      6,
+      "http://127.0.0.1:8765/api/chunks/chunk_1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ content: "edited" }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      7,
+      "http://127.0.0.1:8765/api/chunks/chunk_1/re-embedding",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      8,
+      "http://127.0.0.1:8765/api/chunks/chunk_1",
+      expect.objectContaining({ method: "DELETE" }),
     );
   });
 });

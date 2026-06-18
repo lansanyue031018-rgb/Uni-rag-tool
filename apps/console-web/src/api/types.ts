@@ -31,3 +31,105 @@ export interface ModulesResponse {
   count: number;
   active_modules: Record<string, string>;
 }
+
+export interface RagHealth {
+  status: string;
+  pipeline: {
+    steps: string[];
+    retrieval: string[];
+    reranker_id: string;
+  };
+  embedding: Record<string, unknown>;
+  vector_store: {
+    ok: boolean;
+    vector_store_id: string;
+    db_path: string;
+    chunks: number;
+    embeddings: number;
+  };
+}
+
+export interface RagEmbeddingRecord {
+  embedding_id: string;
+  model_id: string;
+  dimension: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  error_message: string | null;
+}
+
+export interface RagChunk {
+  chunk_id: string;
+  document_id: string;
+  content_preview: string;
+  content?: string;
+  char_count: number;
+  chunk_index: number;
+  status: string;
+  content_hash: string;
+  metadata: Record<string, unknown>;
+  embedding_count: number;
+  embedded_count: number;
+  stale_count: number;
+  created_at: string;
+  updated_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+  embeddings?: RagEmbeddingRecord[];
+}
+
+export interface RagChunksResponse {
+  ok: boolean;
+  chunks: RagChunk[];
+  count: number;
+}
+
+export interface RagChunkResponse {
+  ok: boolean;
+  chunk?: RagChunk;
+  code?: string;
+  message?: string;
+  embedding?: Record<string, unknown>;
+}
+
+export interface RagIngestResponse {
+  ok: boolean;
+  ingested: number;
+  chunk_ids: string[];
+  embedding: {
+    ok: boolean;
+    error: string | null;
+    records: Record<string, unknown>[];
+  };
+  code?: string;
+  message?: string;
+}
+
+export interface RagSearchResult {
+  chunk_id: string;
+  document_id: string;
+  content: string;
+  score: number;
+  retrieval_mode: string;
+  reranker_id: string;
+  rerank_score: number;
+  embedding_id: string | null;
+  dimension: number | null;
+  model_id: string | null;
+}
+
+export interface RagSearchResponse {
+  ok: boolean;
+  query: string;
+  mode: string;
+  fallback_reason: string | null;
+  top_k: number;
+  reranker: {
+    id: string;
+    called: boolean;
+  };
+  results: RagSearchResult[];
+  code?: string;
+  message?: string;
+}

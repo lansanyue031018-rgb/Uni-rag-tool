@@ -133,6 +133,47 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len(result["results"]))
         self.assertEqual("passthrough_reranker", result["results"][0]["reranker_id"])
 
+    def test_chunk_edit_marks_embeddings_stale_and_reembed_restores_status(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_demo(texts=["alpha memory about SQLite vector storage"])
+        chunk_id = ingest["chunk_ids"][0]
+
+        listed = service.list_chunks()
+        self.assertEqual(1, listed["count"])
+        self.assertEqual("embedded", listed["chunks"][0]["status"])
+        self.assertEqual(1, listed["chunks"][0]["embedded_count"])
+
+        updated = service.update_chunk(
+            chunk_id=chunk_id,
+            content="beta edited memory about chunk management",
+        )
+        self.assertTrue(updated["ok"])
+        self.assertEqual("needs_embedding", updated["chunk"]["status"])
+        self.assertEqual("stale", updated["chunk"]["embeddings"][0]["status"])
+
+        search = service.search(query="beta chunk", top_k=1)
+        self.assertEqual("keyword_fallback", search["mode"])
+        self.assertIn("chunk management", search["results"][0]["content"])
+
+        reembedded = service.reembed_chunk(chunk_id=chunk_id)
+        self.assertTrue(reembedded["ok"])
+        self.assertEqual("embedded", reembedded["chunk"]["status"])
+        self.assertEqual("embedded", reembedded["chunk"]["embeddings"][0]["status"])
+
+    def test_soft_deleted_chunk_is_hidden_from_search_and_lists(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_demo(texts=["alpha removable memory"])
+        chunk_id = ingest["chunk_ids"][0]
+
+        deleted = service.delete_chunk(chunk_id=chunk_id)
+        self.assertTrue(deleted["ok"])
+        self.assertEqual("deleted", deleted["chunk"]["status"])
+
+        listed = service.list_chunks()
+        self.assertEqual(0, listed["count"])
+        search = service.search(query="removable", top_k=1)
+        self.assertEqual([], search["results"])
+
 
 class RagApiTests(unittest.TestCase):
     def test_console_api_exposes_rag_endpoints(self) -> None:
@@ -155,6 +196,14 @@ class RagApiTests(unittest.TestCase):
                     "/api/search/test",
                     json={"query": "alpha", "top_k": 1},
                 )
+                chunks = client.get("/api/chunks")
+                chunk_id = ingest.json()["chunk_ids"][0]
+                chunk = client.get(f"/api/chunks/{chunk_id}")
+                update = client.patch(
+                    f"/api/chunks/{chunk_id}",
+                    json={"content": "alpha API memory edited"},
+                )
+                reembed = client.post(f"/api/chunks/{chunk_id}/re-embedding")
 
                 self.assertEqual(200, health.status_code)
                 self.assertEqual("ok", health.json()["status"])
@@ -162,6 +211,14 @@ class RagApiTests(unittest.TestCase):
                 self.assertTrue(ingest.json()["embedding"]["ok"])
                 self.assertEqual(200, search.status_code)
                 self.assertEqual("semantic", search.json()["mode"])
+                self.assertEqual(200, chunks.status_code)
+                self.assertEqual(2, chunks.json()["count"])
+                self.assertEqual(200, chunk.status_code)
+                self.assertEqual(chunk_id, chunk.json()["chunk"]["chunk_id"])
+                self.assertEqual(200, update.status_code)
+                self.assertEqual("needs_embedding", update.json()["chunk"]["status"])
+                self.assertEqual(200, reembed.status_code)
+                self.assertTrue(reembed.json()["ok"])
             finally:
                 service.close()
 

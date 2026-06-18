@@ -8,6 +8,7 @@ import type { ModuleInfo, ModuleStatus } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 import { useConsoleStore } from "../stores/console";
 import { hasConsoleConnectionError } from "./console-state";
+import RagDebugPanel from "./RagDebugPanel.vue";
 
 const consoleStore = useConsoleStore();
 
@@ -263,6 +264,8 @@ function retryAll(): void {
             </article>
           </div>
         </section>
+
+        <RagDebugPanel />
       </template>
     </main>
   </div>

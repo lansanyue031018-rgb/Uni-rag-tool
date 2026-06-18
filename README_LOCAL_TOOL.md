@@ -1,5 +1,21 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 02B RAG admin update
+
+The local tool now includes a RAG admin panel in the Vue console:
+
+- ingest text into the local RAG store
+- run retrieval tests and inspect semantic / keyword fallback mode
+- list chunks
+- open chunk details
+- edit chunk content
+- mark old embeddings stale after edits
+- manually re-embed a chunk
+- soft-delete chunks so retrieval ignores them
+
+The MCP stdio surface is intentionally unchanged for this phase:
+`rag_health`, `rag_ingest_message`, and `rag_search`.
+
 本文档面向当前阶段的本地试用包。它不是正式 Electron 桌面版，也不是生产部署版；当前目标是让本机快速启动 Vue 控制台、FastAPI 后端和 MCP stdio 服务。
 
 ## 当前能力

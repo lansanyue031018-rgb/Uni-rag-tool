@@ -270,6 +270,10 @@ code {
   margin-top: 54px;
 }
 
+.rag-admin-section {
+  margin-top: 54px;
+}
+
 .section-heading {
   display: flex;
   align-items: end;
@@ -465,6 +469,222 @@ code {
   padding: 20px;
 }
 
+.rag-status-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.rag-status-card,
+.rag-tool-card {
+  border: 1px solid var(--line);
+  border-radius: 16px 5px 16px 5px;
+  background: var(--paper);
+}
+
+.rag-status-card {
+  min-height: 120px;
+  padding: 18px;
+}
+
+.rag-status-card span,
+.rag-tool-card label,
+.chunk-meta,
+.empty-state {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rag-status-card strong {
+  display: block;
+  margin-top: 18px;
+  color: var(--green-dark);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.rag-status-card code {
+  display: block;
+  margin-top: 8px;
+  color: #7a877f;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.rag-message {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid #bfd7ad;
+  border-radius: 10px;
+  color: var(--green-dark);
+  background: #eef8df;
+  font-size: 13px;
+}
+
+.rag-message.error {
+  border-color: #e7b7a4;
+  color: #8d3f1e;
+  background: #fff0e7;
+}
+
+.rag-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.rag-tool-card {
+  min-width: 0;
+  padding: 20px;
+}
+
+.rag-tool-card h3 {
+  margin: 0 0 14px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.rag-tool-card textarea,
+.rag-tool-card input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+}
+
+.rag-tool-card textarea {
+  min-height: 130px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.rag-tool-card input {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.rag-tool-card label {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.rag-tool-card button {
+  min-height: 38px;
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  color: #fff;
+  background: var(--green);
+  cursor: pointer;
+}
+
+.rag-tool-card button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.rag-tool-card button.danger {
+  border-color: #a84625;
+  background: #a84625;
+}
+
+.search-result-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.search-result-box strong {
+  color: var(--green-dark);
+}
+
+.search-result-box ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.search-result-box li button,
+.chunk-list button {
+  width: 100%;
+  min-height: auto;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.chunk-list {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.chunk-list button {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.chunk-list button.active {
+  border-color: var(--green);
+  box-shadow: inset 3px 0 var(--green);
+}
+
+.chunk-list span,
+.embedding-list {
+  color: var(--green);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+}
+
+.chunk-list strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.chunk-list small {
+  color: var(--muted);
+}
+
+.chunk-editor-card code {
+  display: block;
+  margin-bottom: 8px;
+  color: #7a877f;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.chunk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.embedding-list {
+  margin: 14px 0 0;
+  padding-left: 18px;
+}
+
 @media (max-width: 1120px) {
   .metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -472,6 +692,11 @@ code {
 
   .module-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rag-status-row,
+  .rag-admin-grid {
+    grid-template-columns: 1fr;
   }
 }
 
