@@ -45,7 +45,7 @@ def build_default_registry() -> ModuleRegistry:
     registry = ModuleRegistry()
     modules = [
         _implemented(
-            "openai_compatible",
+            "openai_compatible_embedding",
             "OpenAI Compatible Embedding",
             "embedding",
             "OpenAI-compatible remote embedding adapter.",
@@ -59,7 +59,7 @@ def build_default_registry() -> ModuleRegistry:
             ["embed", "local"],
         ),
         _implemented(
-            "sqlite_blob",
+            "sqlite_blob_vectorstore",
             "SQLite BLOB Vector Store",
             "vectorstore",
             "Portable SQLite BLOB vector storage adapter.",
@@ -92,6 +92,13 @@ def build_default_registry() -> ModuleRegistry:
             "retrieval",
             "Vector semantic retrieval strategy.",
             ["semantic"],
+        ),
+        _implemented(
+            "fallback_keyword_only",
+            "Fallback Keyword Only",
+            "retrieval",
+            "Keyword-only fallback when embedding or vector search is unavailable.",
+            ["keyword", "fallback"],
         ),
         _implemented(
             "passthrough_reranker",

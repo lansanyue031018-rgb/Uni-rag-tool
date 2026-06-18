@@ -196,6 +196,7 @@ The console API now exposes a first working RAG path:
 POST  /api/ingest/message
 POST  /api/ingest/demo
 POST  /api/search/test
+GET   /api/retrieval-logs
 GET   /api/rag/health
 GET   /api/chunks
 GET   /api/chunks/{chunk_id}
@@ -218,8 +219,8 @@ VECMEM_RAW_MD_DIR=data/raw-md
 The minimal pipeline is:
 
 ```txt
-ingest -> raw_messages/documents/chunks -> daily markdown -> embed -> sqlite_blob vector store
-search -> semantic retrieve -> passthrough_reranker -> response
+ingest -> raw_messages/documents/chunks -> daily markdown -> embed -> sqlite_blob_vectorstore
+search -> semantic_search -> fallback_keyword_only when needed -> passthrough_reranker -> response
 ```
 
 `POST /api/ingest/message` is the formal durable ingest path. It stores a raw
@@ -230,6 +231,10 @@ is kept for compatibility and delegates to the same service path.
 
 If embedding or vector search is unavailable, `/api/search/test` falls back to
 keyword retrieval and still passes results through `passthrough_reranker`.
+`GET /api/retrieval-logs` returns recent retrieval calls with `caller`, mode,
+top K, reranker, fallback reason, and timestamp. `/api/rag/health` also reports
+runtime module IDs and embedding index compatibility so the console can warn
+when the configured embedding model needs re-embedding.
 
 The Vue console includes a RAG admin panel for local debugging: ingest text,
 run retrieval tests, inspect chunks, edit chunk content, soft-delete chunks,

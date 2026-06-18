@@ -51,7 +51,7 @@ def _tokens(text: str) -> list[str]:
 class SQLiteBlobVectorStore:
     """Stores chunks and embeddings in SQLite without sqlite extensions."""
 
-    vector_store_id = "sqlite_blob"
+    vector_store_id = "sqlite_blob_vectorstore"
 
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
@@ -104,6 +104,7 @@ class SQLiteBlobVectorStore:
                 top_k INTEGER NOT NULL,
                 reranker_id TEXT NOT NULL,
                 fallback_reason TEXT,
+                caller TEXT NOT NULL DEFAULT 'mcp_agent',
                 created_at TEXT NOT NULL
             );
             """
@@ -177,6 +178,12 @@ class SQLiteBlobVectorStore:
         if "error_message" not in embedding_columns:
             self._conn.execute("ALTER TABLE embeddings ADD COLUMN error_message TEXT")
 
+        retrieval_columns = self._column_names("retrieval_logs")
+        if "caller" not in retrieval_columns:
+            self._conn.execute(
+                "ALTER TABLE retrieval_logs ADD COLUMN caller TEXT NOT NULL DEFAULT 'mcp_agent'"
+            )
+
         raw_rows = self._conn.execute(
             "SELECT id, content, created_at FROM raw_messages WHERE updated_at IS NULL OR content_hash IS NULL"
         ).fetchall()
@@ -239,6 +246,8 @@ class SQLiteBlobVectorStore:
                 ON chunks(raw_message_id);
             CREATE INDEX IF NOT EXISTS idx_chunks_content_hash
                 ON chunks(content_hash);
+            CREATE INDEX IF NOT EXISTS idx_retrieval_logs_created_at
+                ON retrieval_logs(created_at);
             """
         )
 
@@ -261,6 +270,67 @@ class SQLiteBlobVectorStore:
             "db_path": self.db_path,
             "chunks": chunk_count,
             "embeddings": embedding_count,
+        }
+
+    def embedding_index_summary(
+        self,
+        *,
+        current_model_id: str | None,
+    ) -> dict[str, object]:
+        rows = self._conn.execute(
+            """
+            SELECT model_id, dimension, status, COUNT(*) AS count
+            FROM embeddings
+            WHERE status IN ('embedded', 'stale')
+            GROUP BY model_id, dimension, status
+            ORDER BY model_id, dimension, status
+            """
+        ).fetchall()
+        models: list[dict[str, object]] = [
+            {
+                "model_id": row["model_id"],
+                "dimension": int(row["dimension"]),
+                "status": row["status"],
+                "count": int(row["count"]),
+            }
+            for row in rows
+        ]
+        total = sum(int(model["count"]) for model in models)
+        current_dimensions = sorted(
+            {
+                int(model["dimension"])
+                for model in models
+                if current_model_id and model["model_id"] == current_model_id
+            }
+        )
+        if total == 0:
+            status = "uninitialized"
+            requires_reembedding = False
+            message = "no embeddings have been written yet"
+        elif not current_model_id:
+            status = "unconfigured"
+            requires_reembedding = False
+            message = "embedding model is not configured"
+        elif not current_dimensions:
+            status = "model_mismatch"
+            requires_reembedding = True
+            message = "current embedding model has no vectors in this index"
+        elif len(current_dimensions) > 1:
+            status = "mixed_dimensions"
+            requires_reembedding = True
+            message = "current embedding model has multiple vector dimensions"
+        else:
+            status = "compatible"
+            requires_reembedding = False
+            message = "current embedding model matches the vector index"
+
+        return {
+            "status": status,
+            "requires_reembedding": requires_reembedding,
+            "message": message,
+            "current_model_id": current_model_id,
+            "current_model_dimensions": current_dimensions,
+            "models": models,
         }
 
     def add_raw_message(
@@ -517,12 +587,13 @@ class SQLiteBlobVectorStore:
         top_k: int,
         reranker_id: str,
         fallback_reason: str | None,
+        caller: str,
     ) -> None:
         self._conn.execute(
             """
             INSERT INTO retrieval_logs
-                (id, query, mode, top_k, reranker_id, fallback_reason, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (id, query, mode, top_k, reranker_id, fallback_reason, caller, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 f"retrieval_{uuid.uuid4().hex}",
@@ -531,10 +602,36 @@ class SQLiteBlobVectorStore:
                 top_k,
                 reranker_id,
                 fallback_reason,
+                caller,
                 utc_now(),
             ),
         )
         self._conn.commit()
+
+    def list_retrieval_logs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        rows = self._conn.execute(
+            """
+            SELECT id, query, mode, top_k, reranker_id, fallback_reason, caller, created_at
+            FROM retrieval_logs
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [
+            {
+                "retrieval_id": row["id"],
+                "query": row["query"],
+                "mode": row["mode"],
+                "top_k": int(row["top_k"]),
+                "reranker_id": row["reranker_id"],
+                "fallback_reason": row["fallback_reason"],
+                "caller": row["caller"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
 
     def list_chunks(self, *, limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 200))

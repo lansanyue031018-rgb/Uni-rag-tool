@@ -1,5 +1,21 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 04 runtime module update
+
+The local console now exposes the active RAG runtime modules more explicitly:
+
+- `/api/rag/health` includes `modules` and `embedding_index`
+- `openai_compatible_embedding`, `sqlite_blob_vectorstore`, `semantic_search`,
+  `fallback_keyword_only`, and `passthrough_reranker` are registered as working modules
+- embedding index health reports whether the configured model already has
+  compatible vectors or whether re-embedding is required
+- `GET /api/retrieval-logs` lists recent retrieval calls with `caller`, mode,
+  top K, reranker, fallback reason, and timestamp
+- the Vue RAG panel shows runtime module IDs, dimension-check status, and recent retrieval logs
+
+The MCP stdio surface remains intentionally unchanged:
+`rag_health`, `rag_ingest_message`, and `rag_search`.
+
 ## Phase 03 formal ingest update
 
 The local tool now has a durable ingest path:

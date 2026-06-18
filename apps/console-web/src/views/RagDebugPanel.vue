@@ -7,6 +7,7 @@ import {
   fetchChunk,
   fetchChunks,
   fetchRagHealth,
+  fetchRetrievalLogs,
   ingestMessage,
   reembedChunk,
   searchRag,
@@ -36,6 +37,12 @@ const chunksQuery = useQuery({
   queryFn: () => fetchChunks(runtimeConfig.apiBaseUrl),
 });
 
+const retrievalLogsQuery = useQuery({
+  queryKey: ["retrieval-logs", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchRetrievalLogs(runtimeConfig.apiBaseUrl),
+  refetchInterval: 15_000,
+});
+
 const selectedChunkQuery = useQuery({
   queryKey: computed(() => [
     "rag-chunk",
@@ -47,6 +54,8 @@ const selectedChunkQuery = useQuery({
 });
 
 const selectedChunk = computed(() => selectedChunkQuery.data.value?.chunk);
+const runtimeModules = computed(() => ragHealthQuery.data.value?.modules ?? {});
+const embeddingIndex = computed(() => ragHealthQuery.data.value?.embedding_index);
 
 watch(
   () => selectedChunk.value?.content,
@@ -70,6 +79,10 @@ async function refreshChunks(): Promise<void> {
   if (selectedChunkId.value) {
     await selectedChunkQuery.refetch();
   }
+}
+
+async function refreshRetrievalLogs(): Promise<void> {
+  await retrievalLogsQuery.refetch();
 }
 
 async function ingest(): Promise<void> {
@@ -112,6 +125,7 @@ async function search(): Promise<void> {
     }
     lastSearch.value = result;
     setMessage(`Search completed with ${result.mode}.`);
+    await retrievalLogsQuery.refetch();
   } catch (error) {
     setError(error);
   } finally {
@@ -121,6 +135,15 @@ async function search(): Promise<void> {
 
 function selectChunk(chunkId: string): void {
   selectedChunkId.value = chunkId;
+}
+
+function moduleString(
+  module: Record<string, unknown> | undefined,
+  key: string,
+  fallback: string,
+): string {
+  const value = module?.[key];
+  return typeof value === "string" && value.length > 0 ? value : fallback;
 }
 
 async function saveChunk(): Promise<void> {
@@ -210,13 +233,25 @@ async function deleteSelectedChunk(): Promise<void> {
       </article>
       <article class="rag-status-card">
         <span>Vector store</span>
-        <strong>{{ ragHealthQuery.data.value?.vector_store?.vector_store_id ?? "sqlite_blob" }}</strong>
+        <strong>{{ ragHealthQuery.data.value?.vector_store?.vector_store_id ?? "sqlite_blob_vectorstore" }}</strong>
         <code>{{ ragHealthQuery.data.value?.vector_store?.db_path ?? "not loaded" }}</code>
       </article>
       <article class="rag-status-card">
         <span>Embedding</span>
         <strong>{{ ragHealthQuery.data.value?.embedding?.ok === true ? "ready" : "fallback" }}</strong>
         <code>{{ String(ragHealthQuery.data.value?.embedding?.model ?? ragHealthQuery.data.value?.embedding?.reason ?? "unconfigured") }}</code>
+      </article>
+      <article class="rag-status-card">
+        <span>Runtime modules</span>
+        <strong>{{ moduleString(runtimeModules.embedding, "id", "openai_compatible_embedding") }}</strong>
+        <code>{{ moduleString(runtimeModules.retrieval, "active", "semantic_search") }}</code>
+      </article>
+      <article class="rag-status-card">
+        <span>Dimension check</span>
+        <strong>{{ embeddingIndex?.status ?? "uninitialized" }}</strong>
+        <code>
+          {{ embeddingIndex?.requires_reembedding ? "re-embedding required" : `dims ${embeddingIndex?.current_model_dimensions?.join(",") || "pending"}` }}
+        </code>
       </article>
     </div>
 
@@ -253,6 +288,24 @@ async function deleteSelectedChunk(): Promise<void> {
               </button>
             </li>
           </ol>
+        </div>
+      </article>
+
+      <article class="rag-tool-card retrieval-log-card">
+        <h3>Retrieval logs</h3>
+        <button type="button" :disabled="retrievalLogsQuery.isFetching.value" @click="refreshRetrievalLogs">
+          Refresh logs
+        </button>
+        <div class="chunk-list">
+          <button
+            v-for="log in retrievalLogsQuery.data.value?.logs ?? []"
+            :key="log.retrieval_id"
+            type="button"
+          >
+            <span>{{ log.caller }} / {{ log.mode }}</span>
+            <strong>{{ log.query }}</strong>
+            <small>{{ log.reranker_id }} 路 top {{ log.top_k }}</small>
+          </button>
         </div>
       </article>
 
