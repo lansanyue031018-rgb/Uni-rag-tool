@@ -259,6 +259,35 @@ class RagRuntimeTests(unittest.TestCase):
 
 
 class RagApiTests(unittest.TestCase):
+    def test_message_ingest_rejects_invalid_created_at_with_400(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "api.db")),
+                embedder=FakeEmbedder(),
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                app = FastAPI()
+                app.include_router(create_rag_router(lambda: service))
+                client = TestClient(app, raise_server_exceptions=False)
+
+                response = client.post(
+                    "/api/ingest/message",
+                    json={
+                        "content": "invalid created_at should be rejected",
+                        "created_at": "not-a-date",
+                    },
+                )
+
+                self.assertEqual(400, response.status_code)
+                self.assertEqual("INVALID_CREATED_AT", response.json()["detail"]["code"])
+                raw_count = service.store._conn.execute(
+                    "SELECT COUNT(*) FROM raw_messages"
+                ).fetchone()[0]
+                self.assertEqual(0, raw_count)
+            finally:
+                service.close()
+
     def test_console_api_exposes_rag_endpoints(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             service = RagService(

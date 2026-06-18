@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Callable
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from vecmem.rag.service import RagService, build_default_rag_service
@@ -55,13 +55,22 @@ def create_rag_router(
 
     @router.post("/ingest/message")
     async def ingest_message(body: MessageIngestBody) -> dict[str, object]:
-        return service_factory().ingest_message(
-            content=body.content,
-            source=body.source,
-            role=body.role,
-            metadata=body.metadata,
-            created_at=body.created_at,
-        )
+        try:
+            return service_factory().ingest_message(
+                content=body.content,
+                source=body.source,
+                role=body.role,
+                metadata=body.metadata,
+                created_at=body.created_at,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "INVALID_CREATED_AT",
+                    "message": "created_at must be an ISO 8601 datetime",
+                },
+            ) from exc
 
     @router.post("/search/test")
     async def search_test(body: SearchTestBody) -> dict[str, object]:
