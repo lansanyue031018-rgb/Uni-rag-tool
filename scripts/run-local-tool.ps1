@@ -10,6 +10,8 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $WebRoot = Join-Path $Root "apps\console-web"
 $DefaultDbPath = Join-Path $Root "data\sqlite\rag-demo.db"
 
+. (Join-Path $PSScriptRoot "load-env.ps1") -Root $Root
+
 function Require-Command {
     param([string]$Name)
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -46,11 +48,15 @@ $ApiBase = "http://${HostAddress}:$ApiPort"
 $WebBase = "http://${HostAddress}:$WebPort"
 
 $BackendJob = Start-Job -Name "unirag-api" -ScriptBlock {
-    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue)
+    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
     Set-Location $RootPath
     $env:VECMEM_RAG_DB_PATH = $DbPathValue
+    $env:VECMEM_EMBEDDING_API_BASE = $EmbeddingApiBase
+    $env:VECMEM_EMBEDDING_API_KEY = $EmbeddingApiKey
+    $env:VECMEM_EMBEDDING_MODEL = $EmbeddingModel
+    $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS = $EmbeddingTimeoutSeconds
     python -m uvicorn vecmem.console_api.app:app --host $HostAddressValue --port $ApiPortValue
-} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECMEM_RAG_DB_PATH
+} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECMEM_RAG_DB_PATH, $env:VECMEM_EMBEDDING_API_BASE, $env:VECMEM_EMBEDDING_API_KEY, $env:VECMEM_EMBEDDING_MODEL, $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS
 
 try {
     $Ready = $false

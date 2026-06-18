@@ -5,6 +5,8 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
+. (Join-Path $PSScriptRoot "load-env.ps1") -Root $Root
+
 if ($DbPath) {
     $env:VECMEM_RAG_DB_PATH = $DbPath
 } elseif (-not $env:VECMEM_RAG_DB_PATH) {

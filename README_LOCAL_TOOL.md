@@ -38,15 +38,16 @@
 
 ## 配置 embedding
 
-不要把真实 key 写进仓库或 ZIP 包。运行前在当前 PowerShell 里设置：
+不要把真实 key 写进仓库或 ZIP 包。推荐把根目录 `.env.example` 复制为本地 `.env`，然后只在 `.env` 里填真实 key：
 
 ```powershell
-$env:VECMEM_EMBEDDING_API_BASE="https://api.xiaocaseai.com/v1"
-$env:VECMEM_EMBEDDING_API_KEY="<your-key>"
-$env:VECMEM_EMBEDDING_MODEL="Qwen/Qwen3-Embedding-8B"
+Copy-Item .env.example .env
+notepad .env
 ```
 
-如果不配置 embedding，系统仍可启动；入库不生成向量，检索会走 keyword fallback。
+启动脚本会自动加载根目录 `.env.example` 作为默认值，再加载 `.env` 作为本机覆盖值。当前进程已经设置的环境变量优先级最高，不会被文件覆盖。
+
+如果 `.env` 里不配置 embedding key，系统仍可启动；入库不生成向量，检索会走 keyword fallback。
 
 默认 SQLite 数据库位置：
 
@@ -56,8 +57,8 @@ data/sqlite/rag-demo.db
 
 如需改位置：
 
-```powershell
-$env:VECMEM_RAG_DB_PATH="D:\unirag-data\rag-demo.db"
+```dotenv
+VECMEM_RAG_DB_PATH=D:\unirag-data\rag-demo.db
 ```
 
 ## REST 快速测试
