@@ -119,6 +119,104 @@ class RagService:
             },
         }
 
+    def list_chunks(self, *, limit: int = 50) -> dict[str, object]:
+        chunks = self.store.list_chunks(limit=limit)
+        return {
+            "ok": True,
+            "chunks": chunks,
+            "count": len(chunks),
+        }
+
+    def get_chunk(self, *, chunk_id: str) -> dict[str, object]:
+        chunk = self.store.get_chunk(chunk_id)
+        if chunk is None:
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND",
+                "message": f"chunk not found: {chunk_id}",
+            }
+        return {
+            "ok": True,
+            "chunk": chunk,
+        }
+
+    def update_chunk(self, *, chunk_id: str, content: str) -> dict[str, object]:
+        try:
+            chunk = self.store.update_chunk_content(
+                chunk_id=chunk_id,
+                content=content,
+            )
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "code": "EMPTY_CHUNK_CONTENT",
+                "message": str(exc),
+            }
+        if chunk is None:
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND",
+                "message": f"chunk not found: {chunk_id}",
+            }
+        return {
+            "ok": True,
+            "chunk": chunk,
+            "embedding": {
+                "status": "stale",
+                "message": "existing embeddings were marked stale; run re-embedding",
+            },
+        }
+
+    def delete_chunk(self, *, chunk_id: str) -> dict[str, object]:
+        chunk = self.store.soft_delete_chunk(chunk_id)
+        if chunk is None:
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND",
+                "message": f"chunk not found: {chunk_id}",
+            }
+        return {
+            "ok": True,
+            "chunk": chunk,
+        }
+
+    def reembed_chunk(self, *, chunk_id: str) -> dict[str, object]:
+        chunk_result = self.get_chunk(chunk_id=chunk_id)
+        if not chunk_result.get("ok"):
+            return chunk_result
+        chunk = chunk_result["chunk"]
+        if not isinstance(chunk, dict):
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND",
+                "message": f"chunk not found: {chunk_id}",
+            }
+        if self.embedder is None:
+            return {
+                "ok": False,
+                "code": "EMBEDDING_UNCONFIGURED",
+                "message": self.embedding_config_error or "embedding is not configured",
+            }
+        try:
+            vector = self.embedder.embed([str(chunk["content"])])[0]
+            record = self.store.upsert_embedding(
+                chunk_id=chunk_id,
+                embedding_id=vector.embedding_id,
+                model_id=vector.model_id,
+                vector=vector.vector,
+            )
+        except Exception as exc:  # pragma: no cover - exact upstream errors vary
+            return {
+                "ok": False,
+                "code": "EMBEDDING_FAILED",
+                "message": str(exc),
+            }
+        return {
+            "ok": True,
+            "chunk": self.store.get_chunk(chunk_id),
+            "embedding": record,
+        }
+
     def search(
         self,
         *,

@@ -196,6 +196,11 @@ The console API now exposes a first working RAG path:
 POST  /api/ingest/demo
 POST  /api/search/test
 GET   /api/rag/health
+GET   /api/chunks
+GET   /api/chunks/{chunk_id}
+PATCH /api/chunks/{chunk_id}
+DELETE /api/chunks/{chunk_id}
+POST  /api/chunks/{chunk_id}/re-embedding
 ```
 
 Configure the OpenAI-compatible embedding adapter with process environment
@@ -217,6 +222,13 @@ search -> semantic retrieve -> passthrough_reranker -> response
 
 If embedding or vector search is unavailable, `/api/search/test` falls back to
 keyword retrieval and still passes results through `passthrough_reranker`.
+
+The Vue console includes a RAG admin panel for local debugging: ingest text,
+run retrieval tests, inspect chunks, edit chunk content, soft-delete chunks,
+and manually re-embed edited chunks. Editing a chunk marks its existing
+embeddings as `stale`; successful re-embedding restores the chunk to
+`embedded`. MCP tools stay limited to the agent-facing health, ingest, and
+search surface.
 
 The stdio MCP adapter is available with:
 

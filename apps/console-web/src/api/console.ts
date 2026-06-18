@@ -1,4 +1,12 @@
-import type { ModulesResponse, RegistryHealth } from "./types";
+import type {
+  ModulesResponse,
+  RagChunkResponse,
+  RagChunksResponse,
+  RagHealth,
+  RagIngestResponse,
+  RagSearchResponse,
+  RegistryHealth,
+} from "./types";
 
 function endpoint(baseUrl: string, path: string): string {
   return `${baseUrl}${path}`;
@@ -14,10 +22,102 @@ async function requestJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function sendJson<T>(
+  url: string,
+  method: "POST" | "PATCH" | "DELETE",
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`Console API request failed (${response.status})`);
+  }
+  return (await response.json()) as T;
+}
+
 export function fetchConsoleHealth(baseUrl: string): Promise<RegistryHealth> {
   return requestJson<RegistryHealth>(endpoint(baseUrl, "/health"));
 }
 
 export function fetchModules(baseUrl: string): Promise<ModulesResponse> {
   return requestJson<ModulesResponse>(endpoint(baseUrl, "/api/modules"));
+}
+
+export function fetchRagHealth(baseUrl: string): Promise<RagHealth> {
+  return requestJson<RagHealth>(endpoint(baseUrl, "/api/rag/health"));
+}
+
+export function ingestDemoText(
+  baseUrl: string,
+  text: string,
+): Promise<RagIngestResponse> {
+  return sendJson<RagIngestResponse>(endpoint(baseUrl, "/api/ingest/demo"), "POST", {
+    texts: [text],
+    source: "console-web",
+  });
+}
+
+export function searchRag(
+  baseUrl: string,
+  query: string,
+  topK: number,
+): Promise<RagSearchResponse> {
+  return sendJson<RagSearchResponse>(endpoint(baseUrl, "/api/search/test"), "POST", {
+    query,
+    top_k: topK,
+  });
+}
+
+export function fetchChunks(
+  baseUrl: string,
+  limit = 50,
+): Promise<RagChunksResponse> {
+  return requestJson<RagChunksResponse>(
+    endpoint(baseUrl, `/api/chunks?limit=${limit}`),
+  );
+}
+
+export function fetchChunk(
+  baseUrl: string,
+  chunkId: string,
+): Promise<RagChunkResponse> {
+  return requestJson<RagChunkResponse>(endpoint(baseUrl, `/api/chunks/${chunkId}`));
+}
+
+export function updateChunk(
+  baseUrl: string,
+  chunkId: string,
+  content: string,
+): Promise<RagChunkResponse> {
+  return sendJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}`),
+    "PATCH",
+    { content },
+  );
+}
+
+export function deleteChunk(
+  baseUrl: string,
+  chunkId: string,
+): Promise<RagChunkResponse> {
+  return sendJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}`),
+    "DELETE",
+  );
+}
+
+export function reembedChunk(
+  baseUrl: string,
+  chunkId: string,
+): Promise<RagChunkResponse> {
+  return sendJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}/re-embedding`),
+    "POST",
+  );
 }

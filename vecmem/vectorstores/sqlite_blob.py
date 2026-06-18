@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import re
 import sqlite3
@@ -15,6 +16,10 @@ from typing import Any, Iterable
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def content_hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 def _pack_vector(vector: Iterable[float]) -> bytes:
@@ -103,11 +108,64 @@ class SQLiteBlobVectorStore:
             );
             """
         )
+        self._migrate_columns()
         self._conn.commit()
 
+    def _migrate_columns(self) -> None:
+        chunk_columns = self._column_names("chunks")
+        if "status" not in chunk_columns:
+            self._conn.execute(
+                "ALTER TABLE chunks ADD COLUMN status TEXT NOT NULL DEFAULT 'embedded'"
+            )
+        if "updated_at" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN updated_at TEXT")
+        if "edited_at" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN edited_at TEXT")
+        if "deleted_at" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN deleted_at TEXT")
+        if "content_hash" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN content_hash TEXT")
+
+        embedding_columns = self._column_names("embeddings")
+        if "status" not in embedding_columns:
+            self._conn.execute(
+                "ALTER TABLE embeddings ADD COLUMN status TEXT NOT NULL DEFAULT 'embedded'"
+            )
+        if "updated_at" not in embedding_columns:
+            self._conn.execute("ALTER TABLE embeddings ADD COLUMN updated_at TEXT")
+        if "error_message" not in embedding_columns:
+            self._conn.execute("ALTER TABLE embeddings ADD COLUMN error_message TEXT")
+
+        rows = self._conn.execute(
+            "SELECT id, content, created_at FROM chunks WHERE updated_at IS NULL OR content_hash IS NULL"
+        ).fetchall()
+        for row in rows:
+            self._conn.execute(
+                """
+                UPDATE chunks
+                SET updated_at = COALESCE(updated_at, ?),
+                    content_hash = COALESCE(content_hash, ?)
+                WHERE id = ?
+                """,
+                (row["created_at"], content_hash(str(row["content"])), row["id"]),
+            )
+        self._conn.execute(
+            "UPDATE embeddings SET updated_at = created_at WHERE updated_at IS NULL"
+        )
+
+    def _column_names(self, table: str) -> set[str]:
+        return {
+            str(row["name"])
+            for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+
     def health(self) -> dict[str, object]:
-        chunk_count = self._conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-        embedding_count = self._conn.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0]
+        chunk_count = self._conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE deleted_at IS NULL"
+        ).fetchone()[0]
+        embedding_count = self._conn.execute(
+            "SELECT COUNT(*) FROM embeddings WHERE status = 'embedded'"
+        ).fetchone()[0]
         return {
             "ok": True,
             "vector_store_id": self.vector_store_id,
@@ -140,6 +198,7 @@ class SQLiteBlobVectorStore:
         content: str,
         source: str = "demo",
         metadata: dict[str, Any] | None = None,
+        status: str = "needs_embedding",
     ) -> dict[str, str]:
         document_id = f"doc_{uuid.uuid4().hex}"
         chunk_id = f"chunk_{uuid.uuid4().hex}"
@@ -153,8 +212,11 @@ class SQLiteBlobVectorStore:
         )
         self._conn.execute(
             """
-            INSERT INTO chunks (id, document_id, content, chunk_index, metadata_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO chunks (
+                id, document_id, content, chunk_index, metadata_json,
+                created_at, updated_at, content_hash, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 chunk_id,
@@ -163,6 +225,9 @@ class SQLiteBlobVectorStore:
                 0,
                 json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True),
                 now,
+                now,
+                content_hash(content),
+                status,
             ),
         )
         self._conn.commit()
@@ -179,13 +244,19 @@ class SQLiteBlobVectorStore:
         dimension = len(vector)
         self._conn.execute(
             """
-            INSERT INTO embeddings (id, chunk_id, model_id, dimension, vector, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO embeddings (
+                id, chunk_id, model_id, dimension, vector,
+                created_at, updated_at, status, error_message
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
             ON CONFLICT(chunk_id, model_id) DO UPDATE SET
                 id = excluded.id,
                 dimension = excluded.dimension,
                 vector = excluded.vector,
-                created_at = excluded.created_at
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                status = excluded.status,
+                error_message = NULL
             """,
             (
                 embedding_id,
@@ -194,7 +265,17 @@ class SQLiteBlobVectorStore:
                 dimension,
                 _pack_vector(vector),
                 utc_now(),
+                utc_now(),
+                "embedded",
             ),
+        )
+        self._conn.execute(
+            """
+            UPDATE chunks
+            SET status = 'embedded', updated_at = ?
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (utc_now(), chunk_id),
         )
         self._conn.commit()
         return {
@@ -225,6 +306,8 @@ class SQLiteBlobVectorStore:
             FROM embeddings
             JOIN chunks ON chunks.id = embeddings.chunk_id
             WHERE embeddings.model_id = ?
+                AND embeddings.status = 'embedded'
+                AND chunks.deleted_at IS NULL
             """,
             (model_id,),
         ).fetchall()
@@ -244,6 +327,7 @@ class SQLiteBlobVectorStore:
                 chunks.content AS content,
                 chunks.document_id AS document_id
             FROM chunks
+            WHERE deleted_at IS NULL
             """
         ).fetchall()
         hits: list[dict[str, Any]] = []
@@ -296,6 +380,178 @@ class SQLiteBlobVectorStore:
             ),
         )
         self._conn.commit()
+
+    def list_chunks(self, *, limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        deleted_clause = "" if include_deleted else "WHERE chunks.deleted_at IS NULL"
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                chunks.id AS chunk_id,
+                chunks.document_id AS document_id,
+                chunks.content AS content,
+                chunks.chunk_index AS chunk_index,
+                chunks.metadata_json AS metadata_json,
+                chunks.created_at AS created_at,
+                chunks.updated_at AS updated_at,
+                chunks.edited_at AS edited_at,
+                chunks.deleted_at AS deleted_at,
+                chunks.status AS status,
+                chunks.content_hash AS content_hash,
+                COUNT(embeddings.id) AS embedding_count,
+                SUM(CASE WHEN embeddings.status = 'embedded' THEN 1 ELSE 0 END) AS embedded_count,
+                SUM(CASE WHEN embeddings.status = 'stale' THEN 1 ELSE 0 END) AS stale_count
+            FROM chunks
+            LEFT JOIN embeddings ON embeddings.chunk_id = chunks.id
+            {deleted_clause}
+            GROUP BY chunks.id
+            ORDER BY chunks.updated_at DESC, chunks.created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._chunk_summary(row) for row in rows]
+
+    def get_chunk(self, chunk_id: str, *, include_deleted: bool = False) -> dict[str, Any] | None:
+        deleted_clause = "" if include_deleted else "AND chunks.deleted_at IS NULL"
+        row = self._conn.execute(
+            f"""
+            SELECT
+                chunks.id AS chunk_id,
+                chunks.document_id AS document_id,
+                chunks.content AS content,
+                chunks.chunk_index AS chunk_index,
+                chunks.metadata_json AS metadata_json,
+                chunks.created_at AS created_at,
+                chunks.updated_at AS updated_at,
+                chunks.edited_at AS edited_at,
+                chunks.deleted_at AS deleted_at,
+                chunks.status AS status,
+                chunks.content_hash AS content_hash
+            FROM chunks
+            WHERE chunks.id = ? {deleted_clause}
+            """,
+            (chunk_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        chunk = self._chunk_detail(row)
+        embedding_rows = self._conn.execute(
+            """
+            SELECT id, model_id, dimension, status, created_at, updated_at, error_message
+            FROM embeddings
+            WHERE chunk_id = ?
+            ORDER BY updated_at DESC, created_at DESC
+            """,
+            (chunk_id,),
+        ).fetchall()
+        chunk["embeddings"] = [
+            {
+                "embedding_id": embedding["id"],
+                "model_id": embedding["model_id"],
+                "dimension": embedding["dimension"],
+                "status": embedding["status"],
+                "created_at": embedding["created_at"],
+                "updated_at": embedding["updated_at"],
+                "error_message": embedding["error_message"],
+            }
+            for embedding in embedding_rows
+        ]
+        return chunk
+
+    def update_chunk_content(self, *, chunk_id: str, content: str) -> dict[str, Any] | None:
+        clean_content = content.strip()
+        if not clean_content:
+            raise ValueError("content must be non-empty")
+        now = utc_now()
+        cursor = self._conn.execute(
+            """
+            UPDATE chunks
+            SET content = ?,
+                content_hash = ?,
+                status = 'needs_embedding',
+                updated_at = ?,
+                edited_at = ?
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (clean_content, content_hash(clean_content), now, now, chunk_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        self._conn.execute(
+            """
+            UPDATE embeddings
+            SET status = 'stale', updated_at = ?, error_message = NULL
+            WHERE chunk_id = ? AND status = 'embedded'
+            """,
+            (now, chunk_id),
+        )
+        self._conn.commit()
+        return self.get_chunk(chunk_id)
+
+    def soft_delete_chunk(self, chunk_id: str) -> dict[str, Any] | None:
+        now = utc_now()
+        cursor = self._conn.execute(
+            """
+            UPDATE chunks
+            SET status = 'deleted',
+                updated_at = ?,
+                deleted_at = ?
+            WHERE id = ? AND deleted_at IS NULL
+            """,
+            (now, now, chunk_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        self._conn.execute(
+            """
+            UPDATE embeddings
+            SET status = 'stale', updated_at = ?
+            WHERE chunk_id = ?
+            """,
+            (now, chunk_id),
+        )
+        self._conn.commit()
+        return self.get_chunk(chunk_id, include_deleted=True)
+
+    def _chunk_summary(self, row: sqlite3.Row) -> dict[str, Any]:
+        content = str(row["content"])
+        return {
+            "chunk_id": row["chunk_id"],
+            "document_id": row["document_id"],
+            "content_preview": content[:180],
+            "char_count": len(content),
+            "chunk_index": row["chunk_index"],
+            "status": row["status"],
+            "content_hash": row["content_hash"],
+            "metadata": self._metadata(row["metadata_json"]),
+            "embedding_count": int(row["embedding_count"] or 0),
+            "embedded_count": int(row["embedded_count"] or 0),
+            "stale_count": int(row["stale_count"] or 0),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "edited_at": row["edited_at"],
+            "deleted_at": row["deleted_at"],
+        }
+
+    def _chunk_detail(self, row: sqlite3.Row) -> dict[str, Any]:
+        summary = self._chunk_summary(
+            {
+                **dict(row),
+                "embedding_count": 0,
+                "embedded_count": 0,
+                "stale_count": 0,
+            }  # type: ignore[arg-type]
+        )
+        summary["content"] = row["content"]
+        return summary
+
+    def _metadata(self, value: str) -> dict[str, Any]:
+        try:
+            data = json.loads(value or "{}")
+        except json.JSONDecodeError:
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def _row_hit(
         self,

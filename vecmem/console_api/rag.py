@@ -21,6 +21,10 @@ class SearchTestBody(BaseModel):
     top_k: int = 5
 
 
+class ChunkUpdateBody(BaseModel):
+    content: str
+
+
 @lru_cache(maxsize=1)
 def get_default_rag_service() -> RagService:
     return build_default_rag_service()
@@ -44,5 +48,25 @@ def create_rag_router(
     @router.post("/search/test")
     async def search_test(body: SearchTestBody) -> dict[str, object]:
         return service_factory().search(query=body.query, top_k=body.top_k)
+
+    @router.get("/chunks")
+    async def list_chunks(limit: int = 50) -> dict[str, object]:
+        return service_factory().list_chunks(limit=limit)
+
+    @router.get("/chunks/{chunk_id}")
+    async def get_chunk(chunk_id: str) -> dict[str, object]:
+        return service_factory().get_chunk(chunk_id=chunk_id)
+
+    @router.patch("/chunks/{chunk_id}")
+    async def update_chunk(chunk_id: str, body: ChunkUpdateBody) -> dict[str, object]:
+        return service_factory().update_chunk(chunk_id=chunk_id, content=body.content)
+
+    @router.delete("/chunks/{chunk_id}")
+    async def delete_chunk(chunk_id: str) -> dict[str, object]:
+        return service_factory().delete_chunk(chunk_id=chunk_id)
+
+    @router.post("/chunks/{chunk_id}/re-embedding")
+    async def reembed_chunk(chunk_id: str) -> dict[str, object]:
+        return service_factory().reembed_chunk(chunk_id=chunk_id)
 
     return router
