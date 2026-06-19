@@ -1,5 +1,20 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 05 reindex update
+
+The local console can now turn the Phase 04 `requires_reembedding` warning into
+an executable rebuild flow:
+
+- `POST /api/reindex/embedding` starts a synchronous lightweight embedding job
+- supported scopes are `stale`, `model_mismatch`, and `all`
+- `GET /api/reindex/jobs` lists recent rebuild jobs
+- `/api/rag/health` includes `pending_reembedding_count`,
+  `pending_embedding_jobs`, and `latest_reindex_job`
+- the Vue RAG panel can start a rebuild, refresh job status, and inspect recent jobs
+
+This is intentionally a local/admin REST capability. MCP remains limited to
+`rag_health`, `rag_ingest_message`, and `rag_search`.
+
 ## Phase 04 runtime module update
 
 The local console now exposes the active RAG runtime modules more explicitly:

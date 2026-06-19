@@ -236,6 +236,46 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertTrue(health["embedding_index"]["requires_reembedding"])
         self.assertEqual("other-embedding", health["embedding_index"]["current_model_id"])
 
+    def test_reindex_model_mismatch_builds_current_model_embeddings(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(texts=["alpha memory about SQLite vector storage"])
+        service.close()
+
+        next_service = self.build_service(embedder=OtherModelEmbedder())
+
+        before = next_service.health()
+        self.assertTrue(before["embedding_index"]["requires_reembedding"])
+        self.assertEqual(1, before["pending_reembedding_count"])
+
+        reindex = next_service.reindex_embeddings(scope="model_mismatch")
+        self.assertTrue(reindex["ok"])
+        self.assertEqual("completed", reindex["job"]["status"])
+        self.assertEqual(1, reindex["job"]["succeeded_chunks"])
+
+        after = next_service.health()
+        self.assertEqual("compatible", after["embedding_index"]["status"])
+        self.assertFalse(after["embedding_index"]["requires_reembedding"])
+        self.assertEqual(0, after["pending_reembedding_count"])
+        self.assertEqual("completed", after["latest_reindex_job"]["status"])
+
+    def test_reindex_stale_scope_reembeds_edited_chunks(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_demo(texts=["alpha stale reindex memory"])
+        chunk_id = ingest["chunk_ids"][0]
+        service.update_chunk(chunk_id=chunk_id, content="beta stale reindex memory")
+
+        before = service.health()
+        self.assertEqual(1, before["pending_reembedding_count"])
+
+        reindex = service.reindex_embeddings(scope="stale")
+
+        self.assertTrue(reindex["ok"])
+        self.assertEqual("completed", reindex["job"]["status"])
+        self.assertEqual([chunk_id], reindex["processed_chunk_ids"])
+        chunk = service.get_chunk(chunk_id=chunk_id)["chunk"]
+        self.assertEqual("embedded", chunk["status"])
+        self.assertEqual("embedded", chunk["embeddings"][0]["status"])
+
     def test_search_falls_back_to_keyword_when_embedding_fails(self) -> None:
         service = self.build_service(embedder=FailingEmbedder())
         service.ingest_demo(texts=["keyword fallback should find this chunk"])
@@ -371,6 +411,11 @@ class RagApiTests(unittest.TestCase):
                     json={"content": "alpha API memory edited"},
                 )
                 reembed = client.post(f"/api/chunks/{chunk_id}/re-embedding")
+                reindex = client.post(
+                    "/api/reindex/embedding",
+                    json={"scope": "all"},
+                )
+                reindex_jobs = client.get("/api/reindex/jobs")
 
                 self.assertEqual(200, health.status_code)
                 self.assertEqual("ok", health.json()["status"])
@@ -391,6 +436,10 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual("needs_embedding", update.json()["chunk"]["status"])
                 self.assertEqual(200, reembed.status_code)
                 self.assertTrue(reembed.json()["ok"])
+                self.assertEqual(200, reindex.status_code)
+                self.assertEqual("completed", reindex.json()["job"]["status"])
+                self.assertEqual(200, reindex_jobs.status_code)
+                self.assertGreaterEqual(reindex_jobs.json()["count"], 1)
             finally:
                 service.close()
 

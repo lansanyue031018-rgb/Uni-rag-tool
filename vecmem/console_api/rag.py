@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Callable
+from typing import Callable, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -31,6 +31,11 @@ class SearchTestBody(BaseModel):
 
 class ChunkUpdateBody(BaseModel):
     content: str
+
+
+class ReindexEmbeddingBody(BaseModel):
+    scope: Literal["model_mismatch", "stale", "all"] = "stale"
+    limit: int | None = Field(default=None, ge=1, le=500)
 
 
 @lru_cache(maxsize=1)
@@ -103,5 +108,16 @@ def create_rag_router(
     @router.post("/chunks/{chunk_id}/re-embedding")
     async def reembed_chunk(chunk_id: str) -> dict[str, object]:
         return service_factory().reembed_chunk(chunk_id=chunk_id)
+
+    @router.post("/reindex/embedding")
+    async def reindex_embedding(body: ReindexEmbeddingBody) -> dict[str, object]:
+        return service_factory().reindex_embeddings(
+            scope=body.scope,
+            limit=body.limit,
+        )
+
+    @router.get("/reindex/jobs")
+    async def reindex_jobs(limit: int = 20) -> dict[str, object]:
+        return service_factory().list_reindex_jobs(limit=limit)
 
     return router

@@ -107,6 +107,21 @@ class SQLiteBlobVectorStore:
                 caller TEXT NOT NULL DEFAULT 'mcp_agent',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS embedding_jobs (
+                id TEXT PRIMARY KEY,
+                scope TEXT NOT NULL,
+                status TEXT NOT NULL,
+                target_model_id TEXT,
+                total_chunks INTEGER NOT NULL DEFAULT 0,
+                processed_chunks INTEGER NOT NULL DEFAULT 0,
+                succeeded_chunks INTEGER NOT NULL DEFAULT 0,
+                failed_chunks INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT
+            );
             """
         )
         self._migrate_columns()
@@ -248,6 +263,10 @@ class SQLiteBlobVectorStore:
                 ON chunks(content_hash);
             CREATE INDEX IF NOT EXISTS idx_retrieval_logs_created_at
                 ON retrieval_logs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_embedding_jobs_created_at
+                ON embedding_jobs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_embedding_jobs_status
+                ON embedding_jobs(status);
             """
         )
 
@@ -271,6 +290,40 @@ class SQLiteBlobVectorStore:
             "chunks": chunk_count,
             "embeddings": embedding_count,
         }
+
+    def pending_reembedding_count(self, *, current_model_id: str | None) -> int:
+        params: list[Any] = []
+        model_clause = ""
+        if current_model_id:
+            model_clause = """
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM embeddings AS current_embeddings
+                    WHERE current_embeddings.chunk_id = chunks.id
+                        AND current_embeddings.model_id = ?
+                        AND current_embeddings.status = 'embedded'
+                )
+            """
+            params.append(current_model_id)
+        row = self._conn.execute(
+            f"""
+            SELECT COUNT(*) AS count
+            FROM chunks
+            WHERE chunks.deleted_at IS NULL
+                AND (
+                    chunks.status = 'needs_embedding'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM embeddings
+                        WHERE embeddings.chunk_id = chunks.id
+                            AND embeddings.status = 'stale'
+                    )
+                    {model_clause}
+                )
+            """,
+            params,
+        ).fetchone()
+        return int(row["count"] if row is not None else 0)
 
     def embedding_index_summary(
         self,
@@ -467,6 +520,11 @@ class SQLiteBlobVectorStore:
         vector: list[float],
     ) -> dict[str, object]:
         dimension = len(vector)
+        stored_embedding_id = self._unique_embedding_id(
+            embedding_id=embedding_id,
+            chunk_id=chunk_id,
+            model_id=model_id,
+        )
         self._conn.execute(
             """
             INSERT INTO embeddings (
@@ -484,7 +542,7 @@ class SQLiteBlobVectorStore:
                 error_message = NULL
             """,
             (
-                embedding_id,
+                stored_embedding_id,
                 chunk_id,
                 model_id,
                 dimension,
@@ -505,7 +563,7 @@ class SQLiteBlobVectorStore:
         self._conn.commit()
         return {
             "chunk_id": chunk_id,
-            "embedding_id": embedding_id,
+            "embedding_id": stored_embedding_id,
             "dimension": dimension,
             "model_id": model_id,
             "vector_store_id": self.vector_store_id,
@@ -632,6 +690,199 @@ class SQLiteBlobVectorStore:
             }
             for row in rows
         ]
+
+    def select_chunks_for_reembedding(
+        self,
+        *,
+        scope: str,
+        current_model_id: str | None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        if scope not in {"model_mismatch", "stale", "all"}:
+            raise ValueError("scope must be one of: model_mismatch, stale, all")
+        if scope == "model_mismatch" and not current_model_id:
+            return []
+
+        params: list[Any] = []
+        where = "chunks.deleted_at IS NULL"
+        if scope == "stale":
+            where += """
+                AND (
+                    chunks.status = 'needs_embedding'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM embeddings
+                        WHERE embeddings.chunk_id = chunks.id
+                            AND embeddings.status = 'stale'
+                    )
+                )
+            """
+        elif scope == "model_mismatch":
+            where += """
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM embeddings
+                    WHERE embeddings.chunk_id = chunks.id
+                        AND embeddings.model_id = ?
+                        AND embeddings.status = 'embedded'
+                )
+            """
+            params.append(current_model_id)
+
+        limit_clause = ""
+        if limit is not None:
+            bounded_limit = max(1, min(int(limit), 500))
+            limit_clause = "LIMIT ?"
+            params.append(bounded_limit)
+
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                chunks.id AS chunk_id,
+                chunks.document_id AS document_id,
+                chunks.content AS content,
+                chunks.status AS status
+            FROM chunks
+            WHERE {where}
+            ORDER BY chunks.updated_at ASC, chunks.created_at ASC
+            {limit_clause}
+            """,
+            params,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_embedding_job(
+        self,
+        *,
+        scope: str,
+        target_model_id: str | None,
+        total_chunks: int,
+    ) -> dict[str, Any]:
+        job_id = f"embedding_job_{uuid.uuid4().hex}"
+        now = utc_now()
+        self._conn.execute(
+            """
+            INSERT INTO embedding_jobs (
+                id, scope, status, target_model_id, total_chunks,
+                processed_chunks, succeeded_chunks, failed_chunks,
+                error_message, created_at, started_at, updated_at, finished_at
+            )
+            VALUES (?, ?, ?, ?, ?, 0, 0, 0, NULL, ?, NULL, ?, NULL)
+            """,
+            (job_id, scope, "pending", target_model_id, int(total_chunks), now, now),
+        )
+        self._conn.commit()
+        job = self.get_embedding_job(job_id)
+        if job is None:
+            raise RuntimeError(f"embedding job was not created: {job_id}")
+        return job
+
+    def start_embedding_job(self, job_id: str) -> dict[str, Any] | None:
+        now = utc_now()
+        self._conn.execute(
+            """
+            UPDATE embedding_jobs
+            SET status = 'running',
+                started_at = COALESCE(started_at, ?),
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (now, now, job_id),
+        )
+        self._conn.commit()
+        return self.get_embedding_job(job_id)
+
+    def record_embedding_job_progress(
+        self,
+        *,
+        job_id: str,
+        succeeded: bool,
+        error_message: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now()
+        self._conn.execute(
+            """
+            UPDATE embedding_jobs
+            SET processed_chunks = processed_chunks + 1,
+                succeeded_chunks = succeeded_chunks + ?,
+                failed_chunks = failed_chunks + ?,
+                error_message = COALESCE(?, error_message),
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (1 if succeeded else 0, 0 if succeeded else 1, error_message, now, job_id),
+        )
+        self._conn.commit()
+        return self.get_embedding_job(job_id)
+
+    def finish_embedding_job(
+        self,
+        *,
+        job_id: str,
+        status: str,
+        error_message: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now()
+        self._conn.execute(
+            """
+            UPDATE embedding_jobs
+            SET status = ?,
+                error_message = COALESCE(?, error_message),
+                updated_at = ?,
+                finished_at = ?
+            WHERE id = ?
+            """,
+            (status, error_message, now, now, job_id),
+        )
+        self._conn.commit()
+        return self.get_embedding_job(job_id)
+
+    def get_embedding_job(self, job_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT
+                id, scope, status, target_model_id, total_chunks,
+                processed_chunks, succeeded_chunks, failed_chunks,
+                error_message, created_at, started_at, updated_at, finished_at
+            FROM embedding_jobs
+            WHERE id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+        return self._embedding_job_row(row) if row is not None else None
+
+    def list_embedding_jobs(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        rows = self._conn.execute(
+            """
+            SELECT
+                id, scope, status, target_model_id, total_chunks,
+                processed_chunks, succeeded_chunks, failed_chunks,
+                error_message, created_at, started_at, updated_at, finished_at
+            FROM embedding_jobs
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._embedding_job_row(row) for row in rows]
+
+    def latest_embedding_job(self) -> dict[str, Any] | None:
+        jobs = self.list_embedding_jobs(limit=1)
+        return jobs[0] if jobs else None
+
+    def embedding_job_count(self, *, statuses: set[str] | None = None) -> int:
+        if not statuses:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS count FROM embedding_jobs"
+            ).fetchone()
+            return int(row["count"] if row is not None else 0)
+        placeholders = ", ".join("?" for _ in statuses)
+        row = self._conn.execute(
+            f"SELECT COUNT(*) AS count FROM embedding_jobs WHERE status IN ({placeholders})",
+            sorted(statuses),
+        ).fetchone()
+        return int(row["count"] if row is not None else 0)
 
     def list_chunks(self, *, limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 200))
@@ -807,6 +1058,41 @@ class SQLiteBlobVectorStore:
         except json.JSONDecodeError:
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _unique_embedding_id(
+        self,
+        *,
+        embedding_id: str,
+        chunk_id: str,
+        model_id: str,
+    ) -> str:
+        row = self._conn.execute(
+            "SELECT chunk_id, model_id FROM embeddings WHERE id = ?",
+            (embedding_id,),
+        ).fetchone()
+        if row is None:
+            return embedding_id
+        if row["chunk_id"] == chunk_id and row["model_id"] == model_id:
+            return embedding_id
+        suffix = content_hash(f"{chunk_id}:{model_id}")[:12]
+        return f"{embedding_id}_{suffix}"
+
+    def _embedding_job_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "job_id": row["id"],
+            "scope": row["scope"],
+            "status": row["status"],
+            "target_model_id": row["target_model_id"],
+            "total_chunks": int(row["total_chunks"] or 0),
+            "processed_chunks": int(row["processed_chunks"] or 0),
+            "succeeded_chunks": int(row["succeeded_chunks"] or 0),
+            "failed_chunks": int(row["failed_chunks"] or 0),
+            "error_message": row["error_message"],
+            "created_at": row["created_at"],
+            "started_at": row["started_at"],
+            "updated_at": row["updated_at"],
+            "finished_at": row["finished_at"],
+        }
 
     def _row_hit(
         self,

@@ -203,6 +203,8 @@ GET   /api/chunks/{chunk_id}
 PATCH /api/chunks/{chunk_id}
 DELETE /api/chunks/{chunk_id}
 POST  /api/chunks/{chunk_id}/re-embedding
+POST  /api/reindex/embedding
+GET   /api/reindex/jobs
 ```
 
 Configure the OpenAI-compatible embedding adapter with process environment
@@ -236,12 +238,26 @@ top K, reranker, fallback reason, and timestamp. `/api/rag/health` also reports
 runtime module IDs and embedding index compatibility so the console can warn
 when the configured embedding model needs re-embedding.
 
+`POST /api/reindex/embedding` turns that warning into an executable local
+admin flow. It creates a lightweight `embedding_jobs` row and synchronously
+rebuilds embeddings for one of three scopes:
+
+```json
+{ "scope": "stale" }
+```
+
+Supported scopes are `stale`, `model_mismatch`, and `all`. `GET
+/api/reindex/jobs` lists recent jobs, and `/api/rag/health` includes
+`pending_reembedding_count`, `pending_embedding_jobs`, and
+`latest_reindex_job`. This API is intentionally not exposed as a new MCP tool
+yet; the agent-facing MCP surface remains stable.
+
 The Vue console includes a RAG admin panel for local debugging: ingest text,
 run retrieval tests, inspect chunks, edit chunk content, soft-delete chunks,
-and manually re-embed edited chunks. Editing a chunk marks its existing
-embeddings as `stale`; successful re-embedding restores the chunk to
-`embedded`. MCP tools stay limited to the agent-facing health, ingest, and
-search surface.
+manually re-embed edited chunks, and start batch embedding index rebuild jobs.
+Editing a chunk marks its existing embeddings as `stale`; successful
+re-embedding restores the chunk to `embedded`. MCP tools stay limited to the
+agent-facing health, ingest, and search surface.
 
 The stdio MCP adapter is available with:
 

@@ -5,6 +5,9 @@ import type {
   RagHealth,
   RagIngestResponse,
   RagSearchResponse,
+  ReindexEmbeddingResponse,
+  ReindexJobsResponse,
+  ReindexScope,
   RegistryHealth,
   RetrievalLogsResponse,
 } from "./types";
@@ -142,5 +145,25 @@ export function reembedChunk(
   return sendJson<RagChunkResponse>(
     endpoint(baseUrl, `/api/chunks/${chunkId}/re-embedding`),
     "POST",
+  );
+}
+
+export function reindexEmbeddings(
+  baseUrl: string,
+  scope: ReindexScope,
+): Promise<ReindexEmbeddingResponse> {
+  return sendJson<ReindexEmbeddingResponse>(
+    endpoint(baseUrl, "/api/reindex/embedding"),
+    "POST",
+    { scope },
+  );
+}
+
+export function fetchReindexJobs(
+  baseUrl: string,
+  limit = 20,
+): Promise<ReindexJobsResponse> {
+  return requestJson<ReindexJobsResponse>(
+    endpoint(baseUrl, `/api/reindex/jobs?limit=${limit}`),
   );
 }
