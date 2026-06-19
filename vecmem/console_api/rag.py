@@ -113,6 +113,10 @@ def create_rag_router(
     async def retrieval_logs(limit: int = 50) -> dict[str, object]:
         return service_factory().list_retrieval_logs(limit=limit)
 
+    @router.get("/audit/logs")
+    async def audit_logs(limit: int = 50) -> dict[str, object]:
+        return service_factory().list_audit_logs(limit=limit)
+
     @router.get("/chunks")
     async def list_chunks(limit: int = 50) -> dict[str, object]:
         return service_factory().list_chunks(limit=limit)

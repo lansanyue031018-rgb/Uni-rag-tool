@@ -1,4 +1,5 @@
 import type {
+  AuditLogsResponse,
   EvalQueriesResponse,
   EvalRunResponse,
   EvalRunsResponse,
@@ -144,6 +145,15 @@ export function fetchRetrievalLogs(
 ): Promise<RetrievalLogsResponse> {
   return requestJson<RetrievalLogsResponse>(
     endpoint(baseUrl, `/api/retrieval-logs?limit=${limit}`),
+  );
+}
+
+export function fetchAuditLogs(
+  baseUrl: string,
+  limit = 30,
+): Promise<AuditLogsResponse> {
+  return requestJson<AuditLogsResponse>(
+    endpoint(baseUrl, `/api/audit/logs?limit=${limit}`),
   );
 }
 

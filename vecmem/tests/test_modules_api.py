@@ -64,6 +64,7 @@ class ModulesApiTests(unittest.TestCase):
         self.assertEqual(
             {
                 "embedding",
+                "chunking",
                 "vectorstore",
                 "retrieval",
                 "rerank",

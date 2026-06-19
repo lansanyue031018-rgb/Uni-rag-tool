@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vecmem.chunking import FixedLengthChunker
 from vecmem.console_api.rag import create_rag_router
 from vecmem.console_api.visualization import create_visualization_router
 from vecmem.embedding.openai_compatible import OpenAICompatibleEmbedder
@@ -106,6 +108,30 @@ class RagRuntimeTests(unittest.TestCase):
         self.addCleanup(service.close)
         return service
 
+    def wait_for_reindex_job(
+        self,
+        service: RagService,
+        job_id: str,
+        *,
+        timeout_seconds: float = 3.0,
+    ) -> dict[str, object]:
+        deadline = time.time() + timeout_seconds
+        job: dict[str, object] | None = None
+        while time.time() < deadline:
+            jobs = service.list_reindex_jobs()["jobs"]
+            job = next(
+                (
+                    candidate
+                    for candidate in jobs
+                    if candidate["job_id"] == job_id
+                ),
+                None,
+            )
+            if job and job["status"] in {"completed", "failed", "partial_failed"}:
+                return job
+            time.sleep(0.02)
+        self.fail(f"reindex job did not finish: {job_id}; latest={job}")
+
     def test_formal_ingest_writes_traceable_rows_and_daily_markdown(self) -> None:
         service = self.build_service()
         ingest = service.ingest_message(
@@ -183,6 +209,28 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertIn(str(first["raw_message_id"]), archive_text)
         self.assertIn(str(second["raw_message_id"]), archive_text)
 
+    def test_fixed_length_chunker_splits_long_messages(self) -> None:
+        service = RagService(
+            store=SQLiteBlobVectorStore(self.db_path),
+            embedder=FakeEmbedder(),
+            raw_md_dir=str(Path(self.tmpdir.name) / "raw-md"),
+            chunker=FixedLengthChunker(chunk_size=20, overlap=5),
+        )
+        self.addCleanup(service.close)
+        content = "alpha " * 12
+
+        ingest = service.ingest_message(content=content, source="chunk-test")
+        chunks = service.list_chunks(limit=20)["chunks"]
+
+        self.assertTrue(ingest["ok"])
+        self.assertGreater(ingest["ingested"], 1)
+        self.assertEqual("fixed_length_chunker", ingest["chunking"]["chunker_id"])
+        self.assertEqual(20, ingest["chunking"]["chunk_size"])
+        self.assertEqual(5, ingest["chunking"]["overlap"])
+        self.assertEqual(ingest["ingested"], len(chunks))
+        self.assertTrue(all(chunk["chunker_id"] == "fixed_length_chunker" for chunk in chunks))
+        self.assertTrue(all(chunk["char_count"] <= 20 for chunk in chunks))
+
     def test_ingest_writes_chunks_and_vectors_then_semantic_searches(self) -> None:
         service = self.build_service()
         ingest = service.ingest_demo(
@@ -250,8 +298,13 @@ class RagRuntimeTests(unittest.TestCase):
 
         reindex = next_service.reindex_embeddings(scope="model_mismatch")
         self.assertTrue(reindex["ok"])
-        self.assertEqual("completed", reindex["job"]["status"])
-        self.assertEqual(1, reindex["job"]["succeeded_chunks"])
+        self.assertIn(reindex["job"]["status"], {"pending", "running", "completed"})
+        finished_job = self.wait_for_reindex_job(
+            next_service,
+            reindex["job"]["job_id"],
+        )
+        self.assertEqual("completed", finished_job["status"])
+        self.assertEqual(1, finished_job["succeeded_chunks"])
 
         after = next_service.health()
         self.assertEqual("compatible", after["embedding_index"]["status"])
@@ -271,8 +324,9 @@ class RagRuntimeTests(unittest.TestCase):
         reindex = service.reindex_embeddings(scope="stale")
 
         self.assertTrue(reindex["ok"])
-        self.assertEqual("completed", reindex["job"]["status"])
-        self.assertEqual([chunk_id], reindex["processed_chunk_ids"])
+        finished_job = self.wait_for_reindex_job(service, reindex["job"]["job_id"])
+        self.assertEqual("completed", finished_job["status"])
+        self.assertEqual(1, finished_job["succeeded_chunks"])
         chunk = service.get_chunk(chunk_id=chunk_id)["chunk"]
         self.assertEqual("embedded", chunk["status"])
         self.assertEqual("embedded", chunk["embeddings"][0]["status"])
@@ -531,7 +585,26 @@ class RagApiTests(unittest.TestCase):
                     "/api/reindex/embedding",
                     json={"scope": "all"},
                 )
+                reindex_job_id = reindex.json()["job"]["job_id"]
+                deadline = time.time() + 3.0
+                while time.time() < deadline:
+                    current_job = next(
+                        (
+                            job
+                            for job in service.list_reindex_jobs()["jobs"]
+                            if job["job_id"] == reindex_job_id
+                        ),
+                        None,
+                    )
+                    if current_job and current_job["status"] in {
+                        "completed",
+                        "failed",
+                        "partial_failed",
+                    }:
+                        break
+                    time.sleep(0.02)
                 reindex_jobs = client.get("/api/reindex/jobs")
+                audit_logs = client.get("/api/audit/logs")
                 visualization_chunks = client.get("/api/visualization/chunks")
                 visualization_graph = client.get("/api/visualization/graph")
 
@@ -569,9 +642,14 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual(200, reembed.status_code)
                 self.assertTrue(reembed.json()["ok"])
                 self.assertEqual(200, reindex.status_code)
-                self.assertEqual("completed", reindex.json()["job"]["status"])
+                self.assertIn(
+                    reindex.json()["job"]["status"],
+                    {"pending", "running", "completed"},
+                )
                 self.assertEqual(200, reindex_jobs.status_code)
                 self.assertGreaterEqual(reindex_jobs.json()["count"], 1)
+                self.assertEqual(200, audit_logs.status_code)
+                self.assertGreaterEqual(audit_logs.json()["count"], 1)
                 self.assertEqual(200, visualization_chunks.status_code)
                 self.assertEqual("list_chunk_view", visualization_chunks.json()["view_id"])
                 self.assertGreaterEqual(visualization_chunks.json()["count"], 3)

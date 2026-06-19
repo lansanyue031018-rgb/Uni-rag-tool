@@ -65,90 +65,38 @@ class SQLiteBlobVectorStore:
         self._conn.close()
 
     def initialize(self) -> None:
-        self._conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS raw_messages (
-                id TEXT PRIMARY KEY,
-                source TEXT NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS documents (
-                id TEXT PRIMARY KEY,
-                source TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS chunks (
-                id TEXT PRIMARY KEY,
-                document_id TEXT NOT NULL,
-                content TEXT NOT NULL,
-                chunk_index INTEGER NOT NULL,
-                metadata_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS embeddings (
-                id TEXT PRIMARY KEY,
-                chunk_id TEXT NOT NULL,
-                model_id TEXT NOT NULL,
-                dimension INTEGER NOT NULL,
-                vector BLOB NOT NULL,
-                created_at TEXT NOT NULL,
-                UNIQUE(chunk_id, model_id)
-            );
-            CREATE TABLE IF NOT EXISTS retrieval_logs (
-                id TEXT PRIMARY KEY,
-                query TEXT NOT NULL,
-                mode TEXT NOT NULL,
-                retriever_id TEXT,
-                top_k INTEGER NOT NULL,
-                reranker_id TEXT NOT NULL,
-                fallback_reason TEXT,
-                caller TEXT NOT NULL DEFAULT 'mcp_agent',
-                debug_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS eval_queries (
-                id TEXT PRIMARY KEY,
-                query TEXT NOT NULL,
-                expected_chunk_ids_json TEXT NOT NULL,
-                tags_json TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS eval_runs (
-                id TEXT PRIMARY KEY,
-                eval_query_id TEXT NOT NULL,
-                top_k INTEGER NOT NULL,
-                retrieved_chunk_ids_json TEXT NOT NULL,
-                recall_at_k REAL,
-                mrr REAL,
-                ndcg REAL,
-                vector_store TEXT,
-                embedding_model TEXT,
-                retriever TEXT,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS embedding_jobs (
-                id TEXT PRIMARY KEY,
-                scope TEXT NOT NULL,
-                status TEXT NOT NULL,
-                target_model_id TEXT,
-                total_chunks INTEGER NOT NULL DEFAULT 0,
-                processed_chunks INTEGER NOT NULL DEFAULT 0,
-                succeeded_chunks INTEGER NOT NULL DEFAULT 0,
-                failed_chunks INTEGER NOT NULL DEFAULT 0,
-                error_message TEXT,
-                created_at TEXT NOT NULL,
-                started_at TEXT,
-                updated_at TEXT NOT NULL,
-                finished_at TEXT
-            );
-            """
-        )
+        self._apply_migrations()
         self._migrate_columns()
         self._create_indexes()
+        self._conn.commit()
+
+    def _apply_migrations(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TEXT NOT NULL
+            )
+            """
+        )
+        migrations_dir = Path(__file__).resolve().parents[2] / "migrations"
+        if not migrations_dir.exists():
+            return
+        applied = {
+            str(row["version"])
+            for row in self._conn.execute(
+                "SELECT version FROM schema_migrations"
+            ).fetchall()
+        }
+        for migration_path in sorted(migrations_dir.glob("*.sql")):
+            version = migration_path.stem
+            if version in applied:
+                continue
+            self._conn.executescript(migration_path.read_text(encoding="utf-8"))
+            self._conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (version, utc_now()),
+            )
         self._conn.commit()
 
     def _migrate_columns(self) -> None:
@@ -205,6 +153,16 @@ class SQLiteBlobVectorStore:
             self._conn.execute("ALTER TABLE chunks ADD COLUMN deleted_at TEXT")
         if "content_hash" not in chunk_columns:
             self._conn.execute("ALTER TABLE chunks ADD COLUMN content_hash TEXT")
+        if "chunker_id" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN chunker_id TEXT")
+        if "chunk_size" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN chunk_size INTEGER")
+        if "chunk_overlap" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN chunk_overlap INTEGER")
+        if "start_char" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN start_char INTEGER")
+        if "end_char" not in chunk_columns:
+            self._conn.execute("ALTER TABLE chunks ADD COLUMN end_char INTEGER")
 
         embedding_columns = self._column_names("embeddings")
         if "status" not in embedding_columns:
@@ -229,6 +187,21 @@ class SQLiteBlobVectorStore:
             )
         self._conn.execute(
             "UPDATE retrieval_logs SET retriever_id = mode WHERE retriever_id IS NULL"
+        )
+
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id TEXT PRIMARY KEY,
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL,
+                target_id TEXT,
+                surface TEXT NOT NULL,
+                status TEXT NOT NULL,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )
+            """
         )
 
         raw_rows = self._conn.execute(
@@ -258,20 +231,36 @@ class SQLiteBlobVectorStore:
                 (row["created_at"], content_hash(str(row["content"])), row["id"]),
             )
         rows = self._conn.execute(
-            "SELECT id, content, created_at FROM chunks WHERE updated_at IS NULL OR content_hash IS NULL OR char_count IS NULL"
+            """
+            SELECT id, content, created_at, metadata_json
+            FROM chunks
+            WHERE updated_at IS NULL
+                OR content_hash IS NULL
+                OR char_count IS NULL
+                OR chunker_id IS NULL
+                OR start_char IS NULL
+                OR end_char IS NULL
+            """
         ).fetchall()
         for row in rows:
+            metadata = self._metadata(row["metadata_json"])
+            chunker_id = str(metadata.get("chunker_id") or "simple_message_chunker")
             self._conn.execute(
                 """
                 UPDATE chunks
                 SET updated_at = COALESCE(updated_at, ?),
                     content_hash = COALESCE(content_hash, ?),
-                    char_count = COALESCE(char_count, ?)
+                    char_count = COALESCE(char_count, ?),
+                    chunker_id = COALESCE(chunker_id, ?),
+                    start_char = COALESCE(start_char, 0),
+                    end_char = COALESCE(end_char, ?)
                 WHERE id = ?
                 """,
                 (
                     row["created_at"],
                     content_hash(str(row["content"])),
+                    len(str(row["content"])),
+                    chunker_id,
                     len(str(row["content"])),
                     row["id"],
                 ),
@@ -303,6 +292,10 @@ class SQLiteBlobVectorStore:
                 ON embedding_jobs(created_at);
             CREATE INDEX IF NOT EXISTS idx_embedding_jobs_status
                 ON embedding_jobs(status);
+            CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at
+                ON audit_logs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_audit_logs_action
+                ON audit_logs(action);
             """
         )
 
@@ -469,10 +462,63 @@ class SQLiteBlobVectorStore:
         created_at: str | None = None,
         md_path: str | None = None,
     ) -> dict[str, str]:
+        result = self.add_document_with_chunks(
+            content=content,
+            chunks=[
+                {
+                    "content": content,
+                    "chunk_index": 0,
+                    "start_char": 0,
+                    "end_char": len(content),
+                    "metadata": {"chunker_id": "simple_message_chunker"},
+                }
+            ],
+            source=source,
+            metadata=metadata,
+            status=status,
+            raw_message_id=raw_message_id,
+            created_at=created_at,
+            md_path=md_path,
+            chunker_id="simple_message_chunker",
+            chunk_size=len(content),
+            chunk_overlap=0,
+        )
+        return {
+            "document_id": result["document_id"],
+            "chunk_id": result["chunk_ids"][0],
+        }
+
+    def add_document_with_chunks(
+        self,
+        *,
+        content: str,
+        chunks: list[dict[str, Any]],
+        source: str = "demo",
+        metadata: dict[str, Any] | None = None,
+        status: str = "needs_embedding",
+        raw_message_id: str | None = None,
+        created_at: str | None = None,
+        md_path: str | None = None,
+        chunker_id: str = "fixed_length_chunker",
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
+    ) -> dict[str, Any]:
+        if not chunks:
+            raise ValueError("chunks must contain at least one item")
         document_id = f"doc_{uuid.uuid4().hex}"
-        chunk_id = f"chunk_{uuid.uuid4().hex}"
         now = created_at or utc_now()
-        metadata_json = json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True)
+        document_metadata = {
+            **(metadata or {}),
+            "chunker_id": chunker_id,
+            "chunk_size": chunk_size,
+            "chunk_overlap": chunk_overlap,
+            "chunk_count": len(chunks),
+        }
+        metadata_json = json.dumps(
+            document_metadata,
+            ensure_ascii=True,
+            sort_keys=True,
+        )
         digest = content_hash(content)
         self._conn.execute(
             """
@@ -495,30 +541,106 @@ class SQLiteBlobVectorStore:
                 digest,
             ),
         )
-        self._conn.execute(
-            """
-            INSERT INTO chunks (
-                id, document_id, content, chunk_index, metadata_json,
-                created_at, updated_at, raw_message_id, content_hash, char_count, status
+        chunk_ids: list[str] = []
+        chunk_rows: list[dict[str, Any]] = []
+        for item in chunks:
+            chunk_content = str(item["content"])
+            chunk_id = f"chunk_{uuid.uuid4().hex}"
+            chunk_metadata = {
+                **document_metadata,
+                **(
+                    item.get("metadata")
+                    if isinstance(item.get("metadata"), dict)
+                    else {}
+                ),
+                "document_id": document_id,
+            }
+            chunk_metadata_json = json.dumps(
+                chunk_metadata,
+                ensure_ascii=True,
+                sort_keys=True,
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                chunk_id,
-                document_id,
-                content,
-                0,
-                metadata_json,
-                now,
-                now,
-                raw_message_id,
-                digest,
-                len(content),
-                status,
-            ),
-        )
+            self._conn.execute(
+                """
+                INSERT INTO chunks (
+                    id, document_id, content, chunk_index, metadata_json,
+                    created_at, updated_at, raw_message_id, content_hash,
+                    char_count, status, chunker_id, chunk_size, chunk_overlap,
+                    start_char, end_char
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    chunk_id,
+                    document_id,
+                    chunk_content,
+                    int(item.get("chunk_index") or 0),
+                    chunk_metadata_json,
+                    now,
+                    now,
+                    raw_message_id,
+                    content_hash(chunk_content),
+                    len(chunk_content),
+                    status,
+                    chunker_id,
+                    chunk_size,
+                    chunk_overlap,
+                    int(item.get("start_char") or 0),
+                    int(item.get("end_char") or len(chunk_content)),
+                ),
+            )
+            chunk_ids.append(chunk_id)
+            chunk_rows.append(
+                {
+                    "chunk_id": chunk_id,
+                    "document_id": document_id,
+                    "content": chunk_content,
+                    "chunk_index": int(item.get("chunk_index") or 0),
+                }
+            )
         self._conn.commit()
-        return {"document_id": document_id, "chunk_id": chunk_id}
+        return {
+            "document_id": document_id,
+            "chunk_ids": chunk_ids,
+            "chunks": chunk_rows,
+        }
+
+    def find_active_document_by_content_hash(
+        self,
+        *,
+        source: str,
+        content_hash_value: str,
+    ) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT id, raw_message_id, content_hash
+            FROM documents
+            WHERE source = ?
+                AND content_hash = ?
+                AND deleted_at IS NULL
+            ORDER BY created_at ASC
+            LIMIT 1
+            """,
+            (source, content_hash_value),
+        ).fetchone()
+        if row is None:
+            return None
+        chunks = self._conn.execute(
+            """
+            SELECT id AS chunk_id, chunk_index, status
+            FROM chunks
+            WHERE document_id = ? AND deleted_at IS NULL
+            ORDER BY chunk_index ASC
+            """,
+            (row["id"],),
+        ).fetchall()
+        return {
+            "document_id": row["id"],
+            "raw_message_id": row["raw_message_id"],
+            "content_hash": row["content_hash"],
+            "chunk_ids": [chunk["chunk_id"] for chunk in chunks],
+            "chunks": [dict(chunk) for chunk in chunks],
+        }
 
     def find_active_chunk_by_content_hash(
         self,
@@ -1130,6 +1252,11 @@ class SQLiteBlobVectorStore:
                 chunks.deleted_at AS deleted_at,
                 chunks.status AS status,
                 chunks.char_count AS char_count,
+                chunks.chunker_id AS chunker_id,
+                chunks.chunk_size AS chunk_size,
+                chunks.chunk_overlap AS chunk_overlap,
+                chunks.start_char AS start_char,
+                chunks.end_char AS end_char,
                 documents.source AS document_source,
                 documents.doc_type AS document_type,
                 documents.md_path AS document_md_path,
@@ -1172,6 +1299,12 @@ class SQLiteBlobVectorStore:
                 chunks.deleted_at AS deleted_at,
                 chunks.status AS status,
                 chunks.content_hash AS content_hash,
+                chunks.char_count AS char_count,
+                chunks.chunker_id AS chunker_id,
+                chunks.chunk_size AS chunk_size,
+                chunks.chunk_overlap AS chunk_overlap,
+                chunks.start_char AS start_char,
+                chunks.end_char AS end_char,
                 COUNT(embeddings.id) AS embedding_count,
                 SUM(CASE WHEN embeddings.status = 'embedded' THEN 1 ELSE 0 END) AS embedded_count,
                 SUM(CASE WHEN embeddings.status = 'stale' THEN 1 ELSE 0 END) AS stale_count
@@ -1202,7 +1335,13 @@ class SQLiteBlobVectorStore:
                 chunks.edited_at AS edited_at,
                 chunks.deleted_at AS deleted_at,
                 chunks.status AS status,
-                chunks.content_hash AS content_hash
+                chunks.content_hash AS content_hash,
+                chunks.char_count AS char_count,
+                chunks.chunker_id AS chunker_id,
+                chunks.chunk_size AS chunk_size,
+                chunks.chunk_overlap AS chunk_overlap,
+                chunks.start_char AS start_char,
+                chunks.end_char AS end_char
             FROM chunks
             WHERE chunks.id = ? {deleted_clause}
             """,
@@ -1289,6 +1428,76 @@ class SQLiteBlobVectorStore:
         self._conn.commit()
         return self.get_chunk(chunk_id, include_deleted=True)
 
+    def log_audit(
+        self,
+        *,
+        action: str,
+        target_type: str,
+        target_id: str | None,
+        surface: str,
+        status: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        audit_id = f"audit_{uuid.uuid4().hex}"
+        now = utc_now()
+        self._conn.execute(
+            """
+            INSERT INTO audit_logs (
+                id, action, target_type, target_id, surface, status,
+                metadata_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                audit_id,
+                action,
+                target_type,
+                target_id,
+                surface,
+                status,
+                json.dumps(metadata or {}, ensure_ascii=True, sort_keys=True),
+                now,
+            ),
+        )
+        self._conn.commit()
+        return {
+            "audit_id": audit_id,
+            "action": action,
+            "target_type": target_type,
+            "target_id": target_id,
+            "surface": surface,
+            "status": status,
+            "metadata": metadata or {},
+            "created_at": now,
+        }
+
+    def list_audit_logs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        rows = self._conn.execute(
+            """
+            SELECT
+                id, action, target_type, target_id, surface, status,
+                metadata_json, created_at
+            FROM audit_logs
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [
+            {
+                "audit_id": row["id"],
+                "action": row["action"],
+                "target_type": row["target_type"],
+                "target_id": row["target_id"],
+                "surface": row["surface"],
+                "status": row["status"],
+                "metadata": self._metadata(row["metadata_json"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
     def _chunk_summary(self, row: sqlite3.Row) -> dict[str, Any]:
         content = str(row["content"])
         return {
@@ -1296,10 +1505,15 @@ class SQLiteBlobVectorStore:
             "document_id": row["document_id"],
             "raw_message_id": row["raw_message_id"],
             "content_preview": content[:180],
-            "char_count": len(content),
+            "char_count": int(row["char_count"] or len(content)),
             "chunk_index": row["chunk_index"],
             "status": row["status"],
             "content_hash": row["content_hash"],
+            "chunker_id": row["chunker_id"],
+            "chunk_size": row["chunk_size"],
+            "chunk_overlap": row["chunk_overlap"],
+            "start_char": row["start_char"],
+            "end_char": row["end_char"],
             "metadata": self._metadata(row["metadata_json"]),
             "embedding_count": int(row["embedding_count"] or 0),
             "embedded_count": int(row["embedded_count"] or 0),
@@ -1358,6 +1572,11 @@ class SQLiteBlobVectorStore:
             "char_count": int(row["char_count"] or len(content)),
             "chunk_index": int(row["chunk_index"] or 0),
             "status": row["status"],
+            "chunker_id": row["chunker_id"],
+            "chunk_size": row["chunk_size"],
+            "chunk_overlap": row["chunk_overlap"],
+            "start_char": row["start_char"],
+            "end_char": row["end_char"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "edited_at": row["edited_at"],

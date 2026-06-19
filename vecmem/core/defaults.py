@@ -45,6 +45,27 @@ def build_default_registry() -> ModuleRegistry:
     registry = ModuleRegistry()
     modules = [
         _implemented(
+            "fixed_length_chunker",
+            "Fixed Length Chunker",
+            "chunking",
+            "Offline deterministic chunker with configurable size and overlap.",
+            ["chunk", "offline", "overlap"],
+        ),
+        _placeholder(
+            "markdown_heading_chunker",
+            "Markdown Heading Chunker",
+            "chunking",
+            "Future markdown heading based chunker.",
+            ["chunk", "markdown"],
+        ),
+        _placeholder(
+            "semantic_llm_chunker",
+            "Semantic LLM Chunker",
+            "chunking",
+            "Future LLM-assisted semantic chunking module.",
+            ["chunk", "semantic", "llm"],
+        ),
+        _implemented(
             "openai_compatible_embedding",
             "OpenAI Compatible Embedding",
             "embedding",
