@@ -1,0 +1,266 @@
+"""Interface connector registry for agent-facing capability boundaries."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Literal
+
+ConnectorStatus = Literal["stable", "experimental", "coming_soon", "disabled"]
+CapabilitySurface = Literal["agent", "webui_admin"]
+
+
+@dataclass(frozen=True)
+class InterfaceCapability:
+    id: str
+    name: str
+    core_capability: str
+    surface: CapabilitySurface
+    exposed_to_agent: bool
+    mcp_tool: str | None
+    rest_endpoint: str | None
+    description: str
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class InterfaceConnector:
+    id: str
+    name: str
+    target_agent: str
+    transport_id: str
+    status: ConnectorStatus
+    description: str
+    exposed_tools: list[str] = field(default_factory=list)
+    exposed_capability_ids: list[str] = field(default_factory=list)
+    permissions: dict[str, bool] = field(default_factory=dict)
+    config_hint: list[str] = field(default_factory=list)
+    response_policy: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def default_interface_capabilities() -> list[InterfaceCapability]:
+    return [
+        InterfaceCapability(
+            id="core.health",
+            name="RAG health",
+            core_capability="health",
+            surface="agent",
+            exposed_to_agent=True,
+            mcp_tool="rag_health",
+            rest_endpoint="GET /api/rag/health",
+            description="Stable health payload for agents and local diagnostics.",
+        ),
+        InterfaceCapability(
+            id="core.ingest_message",
+            name="Ingest message",
+            core_capability="ingest_message",
+            surface="agent",
+            exposed_to_agent=True,
+            mcp_tool="rag_ingest_message",
+            rest_endpoint="POST /api/ingest/message",
+            description="Durable raw message ingest backed by markdown and SQLite rows.",
+        ),
+        InterfaceCapability(
+            id="core.search",
+            name="Agent search",
+            core_capability="search",
+            surface="agent",
+            exposed_to_agent=True,
+            mcp_tool="rag_search",
+            rest_endpoint="POST /api/search/test",
+            description="Agent-safe search path without WebUI debug score payloads.",
+        ),
+        InterfaceCapability(
+            id="admin.chunk_management",
+            name="Chunk management",
+            core_capability="chunk_management",
+            surface="webui_admin",
+            exposed_to_agent=False,
+            mcp_tool=None,
+            rest_endpoint="GET/PATCH/DELETE /api/chunks/{chunk_id}",
+            description="Chunk inspect, edit, soft-delete, and re-embedding controls.",
+        ),
+        InterfaceCapability(
+            id="admin.embedding_reindex",
+            name="Embedding reindex",
+            core_capability="embedding_reindex",
+            surface="webui_admin",
+            exposed_to_agent=False,
+            mcp_tool=None,
+            rest_endpoint="POST /api/reindex/embedding",
+            description="Local admin embedding rebuild flow; synchronous in this phase.",
+        ),
+        InterfaceCapability(
+            id="admin.retrieval_logs",
+            name="Retrieval logs",
+            core_capability="retrieval_logs",
+            surface="webui_admin",
+            exposed_to_agent=False,
+            mcp_tool=None,
+            rest_endpoint="GET /api/retrieval-logs",
+            description="WebUI-only retrieval logs and debug score inspection.",
+        ),
+        InterfaceCapability(
+            id="admin.eval_loop",
+            name="Retrieval eval loop",
+            core_capability="eval",
+            surface="webui_admin",
+            exposed_to_agent=False,
+            mcp_tool=None,
+            rest_endpoint="POST /api/eval/run",
+            description="Manual retrieval quality seed and metric run workflow.",
+        ),
+    ]
+
+
+def default_interface_connectors() -> list[InterfaceConnector]:
+    stable_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+    stable_capabilities = ["core.health", "core.ingest_message", "core.search"]
+    agent_permissions = {
+        "health": True,
+        "ingest": True,
+        "search": True,
+        "get_chunk": False,
+        "reembed": False,
+        "admin": False,
+        "debug_search": False,
+        "eval": False,
+    }
+    return [
+        InterfaceConnector(
+            id="generic_mcp_connector",
+            name="Generic MCP Connector",
+            target_agent="generic_mcp_client",
+            transport_id="mcp_stdio_transport",
+            status="stable",
+            description="Standard MCP stdio connector for local agents.",
+            exposed_tools=stable_tools,
+            exposed_capability_ids=stable_capabilities,
+            permissions=agent_permissions,
+            config_hint=["python -m vecmem.interface_gateway.mcp_stdio_server"],
+            response_policy={
+                "on_unavailable": "return_message",
+                "on_timeout": "fallback_keyword_search",
+            },
+        ),
+        InterfaceConnector(
+            id="codex_desktop_mcp_connector",
+            name="Codex Desktop MCP Connector",
+            target_agent="codex_desktop",
+            transport_id="mcp_stdio_transport",
+            status="stable",
+            description="Codex Desktop config.toml wrapper around the MCP stdio server.",
+            exposed_tools=stable_tools,
+            exposed_capability_ids=stable_capabilities,
+            permissions=agent_permissions,
+            config_hint=[
+                "command=powershell",
+                "args=-File scripts/run-mcp-server.ps1",
+            ],
+            response_policy={
+                "on_unavailable": "return_message",
+                "on_low_confidence": "return_empty_with_reason",
+            },
+        ),
+        InterfaceConnector(
+            id="rest_api_connector",
+            name="REST API Connector",
+            target_agent="script_or_backend_client",
+            transport_id="rest_http_transport",
+            status="experimental",
+            description="HTTP integration surface for scripts and backend services.",
+            exposed_tools=[],
+            exposed_capability_ids=stable_capabilities,
+            permissions=agent_permissions,
+            config_hint=[
+                "GET /api/rag/health",
+                "POST /api/ingest/message",
+                "POST /api/search/test with debug=false for agent-safe use",
+            ],
+            response_policy={"on_unavailable": "http_error"},
+        ),
+        InterfaceConnector(
+            id="openclaw_mcp_connector",
+            name="OpenClaw MCP Connector",
+            target_agent="openclaw_or_openai_style_agent",
+            transport_id="mcp_stdio_transport",
+            status="coming_soon",
+            description="Future OpenClaw-style tool connector; not enabled yet.",
+            exposed_tools=[],
+            exposed_capability_ids=[],
+            permissions={**agent_permissions, "ingest": False, "search": False},
+            config_hint=["coming soon"],
+            response_policy={"on_unavailable": "return_message"},
+        ),
+    ]
+
+
+class InterfaceRegistry:
+    def __init__(
+        self,
+        connectors: list[InterfaceConnector] | None = None,
+        capabilities: list[InterfaceCapability] | None = None,
+        active_connector_id: str = "generic_mcp_connector",
+    ) -> None:
+        self._connectors = connectors or default_interface_connectors()
+        self._capabilities = capabilities or default_interface_capabilities()
+        self._active_connector_id = active_connector_id
+
+    def list_connectors(self) -> list[InterfaceConnector]:
+        return sorted(self._connectors, key=lambda connector: connector.id)
+
+    def list_capabilities(self) -> list[InterfaceCapability]:
+        return sorted(self._capabilities, key=lambda capability: capability.id)
+
+    def active_connector_id(self) -> str:
+        return self._active_connector_id
+
+    def to_connectors_payload(self) -> dict[str, object]:
+        connectors = self.list_connectors()
+        capabilities = self.list_capabilities()
+        return {
+            "ok": True,
+            "active_connector": self._active_connector_id,
+            "connectors": [connector.to_dict() for connector in connectors],
+            "count": len(connectors),
+            "agent_exposed_tools": sorted(
+                {
+                    tool
+                    for connector in connectors
+                    for tool in connector.exposed_tools
+                    if connector.status in {"stable", "experimental"}
+                }
+            ),
+            "admin_only_capabilities": [
+                capability.id
+                for capability in capabilities
+                if not capability.exposed_to_agent
+            ],
+        }
+
+    def to_capabilities_payload(self) -> dict[str, object]:
+        capabilities = self.list_capabilities()
+        return {
+            "ok": True,
+            "capabilities": [capability.to_dict() for capability in capabilities],
+            "count": len(capabilities),
+            "agent_exposed": [
+                capability.id
+                for capability in capabilities
+                if capability.exposed_to_agent
+            ],
+            "webui_admin_only": [
+                capability.id
+                for capability in capabilities
+                if capability.surface == "webui_admin"
+            ],
+            "mcp_tools": [
+                capability.mcp_tool
+                for capability in capabilities
+                if capability.mcp_tool is not None
+            ],
+        }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
+from .interface import create_interface_router
 from .modules import (
     create_modules_router,
     default_configuration,
@@ -15,6 +16,7 @@ from .rag import create_rag_router
 app = FastAPI(title="Hermes VecMem RAG Console", version="0.1.0")
 app.include_router(create_modules_router())
 app.include_router(create_rag_router())
+app.include_router(create_interface_router())
 
 
 @app.get("/health", tags=["health"])

@@ -72,6 +72,8 @@ class ModuleRegistryTests(unittest.TestCase):
                 "rerank",
                 "evaluation",
                 "visualization",
+                "agent_connector",
+                "transport_adapter",
             },
             categories,
         )
@@ -86,6 +88,8 @@ class ModuleRegistryTests(unittest.TestCase):
                 "semantic_search",
                 "fallback_keyword_only",
                 "passthrough_reranker",
+                "generic_mcp_connector",
+                "mcp_stdio_transport",
             }
         }
         self.assertEqual(
@@ -96,6 +100,8 @@ class ModuleRegistryTests(unittest.TestCase):
                 "semantic_search",
                 "fallback_keyword_only",
                 "passthrough_reranker",
+                "generic_mcp_connector",
+                "mcp_stdio_transport",
             },
             set(implemented),
         )

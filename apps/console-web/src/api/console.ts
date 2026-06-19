@@ -3,6 +3,8 @@ import type {
   EvalRunResponse,
   EvalRunsResponse,
   EvalSeedResponse,
+  InterfaceCapabilitiesResponse,
+  InterfaceConnectorsResponse,
   ModulesResponse,
   RagChunkResponse,
   RagChunksResponse,
@@ -56,6 +58,22 @@ export function fetchConsoleHealth(baseUrl: string): Promise<RegistryHealth> {
 
 export function fetchModules(baseUrl: string): Promise<ModulesResponse> {
   return requestJson<ModulesResponse>(endpoint(baseUrl, "/api/modules"));
+}
+
+export function fetchInterfaceConnectors(
+  baseUrl: string,
+): Promise<InterfaceConnectorsResponse> {
+  return requestJson<InterfaceConnectorsResponse>(
+    endpoint(baseUrl, "/api/interface/connectors"),
+  );
+}
+
+export function fetchInterfaceCapabilities(
+  baseUrl: string,
+): Promise<InterfaceCapabilitiesResponse> {
+  return requestJson<InterfaceCapabilitiesResponse>(
+    endpoint(baseUrl, "/api/interface/capabilities"),
+  );
 }
 
 export function fetchRagHealth(baseUrl: string): Promise<RagHealth> {

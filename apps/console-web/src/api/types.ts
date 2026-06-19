@@ -32,6 +32,52 @@ export interface ModulesResponse {
   active_modules: Record<string, string>;
 }
 
+export type ConnectorStatus = ModuleStatus;
+export type CapabilitySurface = "agent" | "webui_admin";
+
+export interface InterfaceConnector {
+  id: string;
+  name: string;
+  target_agent: string;
+  transport_id: string;
+  status: ConnectorStatus;
+  description: string;
+  exposed_tools: string[];
+  exposed_capability_ids: string[];
+  permissions: Record<string, boolean>;
+  config_hint: string[];
+  response_policy: Record<string, string>;
+}
+
+export interface InterfaceConnectorsResponse {
+  ok: boolean;
+  active_connector: string;
+  connectors: InterfaceConnector[];
+  count: number;
+  agent_exposed_tools: string[];
+  admin_only_capabilities: string[];
+}
+
+export interface InterfaceCapability {
+  id: string;
+  name: string;
+  core_capability: string;
+  surface: CapabilitySurface;
+  exposed_to_agent: boolean;
+  mcp_tool: string | null;
+  rest_endpoint: string | null;
+  description: string;
+}
+
+export interface InterfaceCapabilitiesResponse {
+  ok: boolean;
+  capabilities: InterfaceCapability[];
+  count: number;
+  agent_exposed: string[];
+  webui_admin_only: string[];
+  mcp_tools: string[];
+}
+
 export interface RagHealth {
   status: string;
   pipeline: {

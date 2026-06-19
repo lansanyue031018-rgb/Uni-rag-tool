@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteChunk,
+  fetchInterfaceCapabilities,
+  fetchInterfaceConnectors,
   fetchEvalQueries,
   fetchEvalRuns,
   fetchChunk,
@@ -63,6 +65,30 @@ describe("Console API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "http://127.0.0.1:8765/api/modules",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+  });
+
+  it("loads interface connector metadata", async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchInterfaceConnectors("http://127.0.0.1:8765");
+    await fetchInterfaceCapabilities("http://127.0.0.1:8765");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:8765/api/interface/connectors",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:8765/api/interface/capabilities",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });

@@ -17,7 +17,7 @@ const healthPayload = {
 const modulesPayload = {
   ok: true,
   category: null,
-  categories: ["embedding", "vectorstore"],
+  categories: ["embedding", "vectorstore", "agent_connector"],
   modules: [
     {
       id: "openai_compatible",
@@ -37,9 +37,77 @@ const modulesPayload = {
       config_schema: {},
       capabilities: ["search", "health"],
     },
+    {
+      id: "generic_mcp_connector",
+      name: "Generic MCP Connector",
+      category: "agent_connector",
+      status: "experimental",
+      description: "Agent-safe MCP connector.",
+      config_schema: {},
+      capabilities: ["mcp", "agent_safe"],
+    },
   ],
-  count: 2,
+  count: 3,
   active_modules: {},
+};
+
+const interfaceConnectorsPayload = {
+  ok: true,
+  active_connector: "generic_mcp_connector",
+  count: 2,
+  agent_exposed_tools: ["rag_health", "rag_ingest_message", "rag_search"],
+  admin_only_capabilities: ["admin.chunk_management", "admin.eval_loop"],
+  connectors: [
+    {
+      id: "generic_mcp_connector",
+      name: "Generic MCP Connector",
+      target_agent: "generic_mcp_client",
+      transport_id: "mcp_stdio_transport",
+      status: "stable",
+      description: "Standard MCP stdio connector for local agents.",
+      exposed_tools: ["rag_health", "rag_ingest_message", "rag_search"],
+      exposed_capability_ids: ["core.health", "core.ingest_message", "core.search"],
+      permissions: {
+        health: true,
+        ingest: true,
+        search: true,
+        admin: false,
+        debug_search: false,
+        eval: false,
+      },
+      config_hint: ["python -m vecmem.interface_gateway.mcp_stdio_server"],
+      response_policy: { on_unavailable: "return_message" },
+    },
+    {
+      id: "openclaw_mcp_connector",
+      name: "OpenClaw MCP Connector",
+      target_agent: "openclaw",
+      transport_id: "mcp_stdio_transport",
+      status: "coming_soon",
+      description: "Future OpenClaw-style tool connector.",
+      exposed_tools: [],
+      exposed_capability_ids: [],
+      permissions: {
+        health: true,
+        ingest: false,
+        search: false,
+        admin: false,
+        debug_search: false,
+        eval: false,
+      },
+      config_hint: ["coming soon"],
+      response_policy: { on_unavailable: "return_message" },
+    },
+  ],
+};
+
+const interfaceCapabilitiesPayload = {
+  ok: true,
+  count: 5,
+  agent_exposed: ["core.health", "core.ingest_message", "core.search"],
+  webui_admin_only: ["admin.chunk_management", "admin.eval_loop"],
+  mcp_tools: ["rag_health", "rag_ingest_message", "rag_search"],
+  capabilities: [],
 };
 
 const ragHealthPayload = {
@@ -185,6 +253,12 @@ function stubConsoleFetch(): void {
       if (url.endsWith("/api/modules")) {
         return Promise.resolve(jsonResponse(modulesPayload));
       }
+      if (url.endsWith("/api/interface/connectors")) {
+        return Promise.resolve(jsonResponse(interfaceConnectorsPayload));
+      }
+      if (url.endsWith("/api/interface/capabilities")) {
+        return Promise.resolve(jsonResponse(interfaceCapabilitiesPayload));
+      }
       if (url.endsWith("/api/rag/health")) {
         return Promise.resolve(jsonResponse(ragHealthPayload));
       }
@@ -242,6 +316,11 @@ describe("ConsoleOverview", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
+    expect(wrapper.text()).toContain("Agent connectors");
+    expect(wrapper.text()).toContain("Generic MCP Connector");
+    expect(wrapper.text()).toContain("OpenClaw MCP Connector");
+    expect(wrapper.text()).toContain("rag_search");
+    expect(wrapper.text()).toContain("admin.eval_loop");
     expect(wrapper.text()).toContain("RAG admin panel");
     expect(wrapper.text()).toContain("alpha chunk memory");
     expect(wrapper.text()).toContain("passthrough_reranker");
@@ -267,6 +346,8 @@ describe("ConsoleOverview", () => {
       .fn()
       .mockResolvedValueOnce(jsonResponse(healthPayload))
       .mockResolvedValueOnce(jsonResponse(modulesPayload))
+      .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
+      .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
       .mockResolvedValueOnce(jsonResponse(ragHealthPayload))
       .mockResolvedValueOnce(jsonResponse(chunksPayload))
       .mockRejectedValue(new TypeError("Failed to fetch"));

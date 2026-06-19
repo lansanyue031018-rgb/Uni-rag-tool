@@ -286,6 +286,29 @@ rag_ingest_message
 rag_search
 ```
 
+### Interface connector registry
+
+The Console API now exposes the interface boundary separately from RAG runtime
+logic:
+
+```txt
+GET /api/interface/connectors
+GET /api/interface/capabilities
+```
+
+The connector registry declares which surfaces are agent-facing and which are
+WebUI/admin-only. The current stable agent tools remain:
+
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
+
+Chunk editing, soft delete, re-embedding, batch reindex, retrieval logs, and
+eval are intentionally marked WebUI/admin-only and are not exposed as MCP
+tools in this phase.
+
 ---
 
 ## Project Structure

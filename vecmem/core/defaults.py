@@ -142,6 +142,55 @@ def build_default_registry() -> ModuleRegistry:
             "Graph-based knowledge visualization.",
             ["graph"],
         ),
+        _implemented(
+            "generic_mcp_connector",
+            "Generic MCP Connector",
+            "agent_connector",
+            "Stable MCP stdio connector exposing rag_health, rag_ingest_message, and rag_search.",
+            ["mcp", "stdio", "agent_safe"],
+        ),
+        _implemented(
+            "codex_desktop_mcp_connector",
+            "Codex Desktop MCP Connector",
+            "agent_connector",
+            "Codex Desktop config wrapper for the local MCP stdio service.",
+            ["mcp", "codex_desktop", "agent_safe"],
+        ),
+        _implemented(
+            "rest_api_connector",
+            "REST API Connector",
+            "agent_connector",
+            "HTTP connector for scripts and backend clients.",
+            ["rest", "http", "agent_safe"],
+        ),
+        _placeholder(
+            "openclaw_mcp_connector",
+            "OpenClaw MCP Connector",
+            "agent_connector",
+            "Future OpenClaw-style MCP connector.",
+            ["mcp", "openclaw"],
+        ),
+        _implemented(
+            "mcp_stdio_transport",
+            "MCP stdio Transport",
+            "transport_adapter",
+            "Local stdio transport used by the current MCP server.",
+            ["stdio", "local_process"],
+        ),
+        _implemented(
+            "rest_http_transport",
+            "REST HTTP Transport",
+            "transport_adapter",
+            "FastAPI REST transport for local console and script integration.",
+            ["http", "rest"],
+        ),
+        _placeholder(
+            "websocket_transport",
+            "WebSocket Transport",
+            "transport_adapter",
+            "Future real-time event transport.",
+            ["websocket", "streaming"],
+        ),
     ]
     for info in modules:
         registry.register(info)
