@@ -6,6 +6,7 @@ import type {
   RagIngestResponse,
   RagSearchResponse,
   RegistryHealth,
+  RetrievalLogsResponse,
 } from "./types";
 
 function endpoint(baseUrl: string, path: string): string {
@@ -85,6 +86,15 @@ export function searchRag(
     query,
     top_k: topK,
   });
+}
+
+export function fetchRetrievalLogs(
+  baseUrl: string,
+  limit = 20,
+): Promise<RetrievalLogsResponse> {
+  return requestJson<RetrievalLogsResponse>(
+    endpoint(baseUrl, `/api/retrieval-logs?limit=${limit}`),
+  );
 }
 
 export function fetchChunks(

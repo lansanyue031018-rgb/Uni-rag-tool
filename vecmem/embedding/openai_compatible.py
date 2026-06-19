@@ -26,6 +26,8 @@ class EmbeddingVector:
 class OpenAICompatibleEmbedder:
     """Minimal client for providers exposing POST /embeddings."""
 
+    module_id = "openai_compatible_embedding"
+
     def __init__(
         self,
         *,

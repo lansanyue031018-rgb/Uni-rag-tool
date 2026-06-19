@@ -46,19 +46,47 @@ const ragHealthPayload = {
   status: "ok",
   pipeline: {
     steps: ["retrieve", "rerank", "response"],
-    retrieval: ["semantic", "keyword_fallback"],
+    retrieval: ["semantic_search", "keyword_search", "fallback_keyword_only"],
     reranker_id: "passthrough_reranker",
   },
   embedding: {
     ok: true,
     model: "fake-embedding",
   },
+  embedding_index: {
+    status: "compatible",
+    requires_reembedding: false,
+    current_model_id: "fake-embedding",
+    current_model_dimensions: [3],
+    models: [],
+  },
   vector_store: {
     ok: true,
-    vector_store_id: "sqlite_blob",
+    vector_store_id: "sqlite_blob_vectorstore",
     db_path: "data/sqlite/rag-demo.db",
     chunks: 1,
     embeddings: 1,
+  },
+  modules: {
+    embedding: {
+      id: "openai_compatible_embedding",
+      status: "ready",
+      model_id: "fake-embedding",
+    },
+    vectorstore: {
+      id: "sqlite_blob_vectorstore",
+      status: "ready",
+    },
+    retrieval: {
+      active: "semantic_search",
+      fallback: "fallback_keyword_only",
+      available: ["semantic_search", "keyword_search", "fallback_keyword_only"],
+      status: "ready",
+    },
+    rerank: {
+      id: "passthrough_reranker",
+      status: "passthrough",
+    },
   },
 };
 
@@ -86,6 +114,23 @@ const chunksPayload = {
   ],
 };
 
+const retrievalLogsPayload = {
+  ok: true,
+  count: 1,
+  logs: [
+    {
+      retrieval_id: "retrieval_1",
+      query: "alpha",
+      mode: "semantic",
+      top_k: 3,
+      reranker_id: "passthrough_reranker",
+      fallback_reason: null,
+      caller: "webui_debug",
+      created_at: "2026-06-18T00:00:00Z",
+    },
+  ],
+};
+
 function jsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
     status: 200,
@@ -105,6 +150,9 @@ function stubConsoleFetch(): void {
       }
       if (url.endsWith("/api/rag/health")) {
         return Promise.resolve(jsonResponse(ragHealthPayload));
+      }
+      if (url.includes("/api/retrieval-logs")) {
+        return Promise.resolve(jsonResponse(retrievalLogsPayload));
       }
       if (url.includes("/api/chunks")) {
         return Promise.resolve(jsonResponse(chunksPayload));
@@ -157,6 +205,8 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("RAG admin panel");
     expect(wrapper.text()).toContain("alpha chunk memory");
     expect(wrapper.text()).toContain("passthrough_reranker");
+    expect(wrapper.text()).toContain("openai_compatible_embedding");
+    expect(wrapper.text()).toContain("webui_debug");
   });
 
   it("shows a retryable error when the backend is offline", async () => {

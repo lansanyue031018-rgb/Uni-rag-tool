@@ -51,6 +51,7 @@ class RagService:
     def health(self) -> dict[str, object]:
         store_health = self.store.health()
         embedding_health: dict[str, object]
+        current_model_id: str | None = None
         if self.embedder is None:
             embedding_health = {
                 "ok": False,
@@ -59,16 +60,58 @@ class RagService:
                 or "embedding env vars are not fully configured",
             }
         else:
+            current_model_id = self.embedder.model
             embedding_health = self.embedder.health()
+        embedding_index = self.store.embedding_index_summary(
+            current_model_id=current_model_id,
+        )
+        embedding_module_id = (
+            getattr(self.embedder, "module_id", "openai_compatible_embedding")
+            if self.embedder is not None
+            else "openai_compatible_embedding"
+        )
         return {
             "status": "ok" if store_health.get("ok") else "degraded",
             "pipeline": {
                 "steps": ["retrieve", "rerank", "response"],
-                "retrieval": ["semantic", "keyword_fallback"],
+                "retrieval": [
+                    "semantic_search",
+                    "keyword_search",
+                    "fallback_keyword_only",
+                ],
                 "reranker_id": self.reranker.reranker_id,
             },
             "embedding": embedding_health,
+            "embedding_index": embedding_index,
             "vector_store": store_health,
+            "modules": {
+                "embedding": {
+                    "id": embedding_module_id,
+                    "status": "ready" if embedding_health.get("ok") else "unconfigured",
+                    "model_id": current_model_id,
+                    "health": embedding_health,
+                    "dimension_check": embedding_index,
+                },
+                "vectorstore": {
+                    "id": self.store.vector_store_id,
+                    "status": "ready" if store_health.get("ok") else "degraded",
+                    "health": store_health,
+                },
+                "retrieval": {
+                    "active": "semantic_search",
+                    "fallback": "fallback_keyword_only",
+                    "available": [
+                        "semantic_search",
+                        "keyword_search",
+                        "fallback_keyword_only",
+                    ],
+                    "status": "ready",
+                },
+                "rerank": {
+                    "id": self.reranker.reranker_id,
+                    "status": "passthrough",
+                },
+            },
         }
 
     def ingest_demo(
@@ -400,6 +443,7 @@ class RagService:
         *,
         query: str,
         top_k: int = 5,
+        caller: str = "mcp_agent",
     ) -> dict[str, object]:
         clean_query = query.strip()
         if not clean_query:
@@ -439,10 +483,12 @@ class RagService:
             top_k=bounded_top_k,
             reranker_id=self.reranker.reranker_id,
             fallback_reason=fallback_reason,
+            caller=caller,
         )
         return {
             "ok": True,
             "query": clean_query,
+            "caller": caller,
             "mode": mode,
             "fallback_reason": fallback_reason,
             "top_k": bounded_top_k,
@@ -451,6 +497,14 @@ class RagService:
                 "called": True,
             },
             "results": reranked,
+        }
+
+    def list_retrieval_logs(self, *, limit: int = 50) -> dict[str, object]:
+        logs = self.store.list_retrieval_logs(limit=limit)
+        return {
+            "ok": True,
+            "logs": logs,
+            "count": len(logs),
         }
 
 

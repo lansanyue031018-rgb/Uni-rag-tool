@@ -74,7 +74,15 @@ def create_rag_router(
 
     @router.post("/search/test")
     async def search_test(body: SearchTestBody) -> dict[str, object]:
-        return service_factory().search(query=body.query, top_k=body.top_k)
+        return service_factory().search(
+            query=body.query,
+            top_k=body.top_k,
+            caller="webui_debug",
+        )
+
+    @router.get("/retrieval-logs")
+    async def retrieval_logs(limit: int = 50) -> dict[str, object]:
+        return service_factory().list_retrieval_logs(limit=limit)
 
     @router.get("/chunks")
     async def list_chunks(limit: int = 50) -> dict[str, object]:

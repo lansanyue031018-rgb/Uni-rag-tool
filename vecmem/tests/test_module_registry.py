@@ -80,14 +80,25 @@ class ModuleRegistryTests(unittest.TestCase):
             for module in registry.list()
             if module.id
             in {
-                "openai_compatible",
-                "sqlite_blob",
+                "openai_compatible_embedding",
+                "sqlite_blob_vectorstore",
                 "keyword_search",
                 "semantic_search",
+                "fallback_keyword_only",
                 "passthrough_reranker",
             }
         }
-        self.assertTrue(implemented)
+        self.assertEqual(
+            {
+                "openai_compatible_embedding",
+                "sqlite_blob_vectorstore",
+                "keyword_search",
+                "semantic_search",
+                "fallback_keyword_only",
+                "passthrough_reranker",
+            },
+            set(implemented),
+        )
         self.assertTrue(all(status == "experimental" for status in implemented.values()))
 
 

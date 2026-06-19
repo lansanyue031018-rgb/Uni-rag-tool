@@ -40,12 +40,26 @@ export interface RagHealth {
     reranker_id: string;
   };
   embedding: Record<string, unknown>;
+  embedding_index?: {
+    status: string;
+    requires_reembedding: boolean;
+    message?: string;
+    current_model_id: string | null;
+    current_model_dimensions: number[];
+    models: Array<Record<string, unknown>>;
+  };
   vector_store: {
     ok: boolean;
     vector_store_id: string;
     db_path: string;
     chunks: number;
     embeddings: number;
+  };
+  modules?: {
+    embedding?: Record<string, unknown>;
+    vectorstore?: Record<string, unknown>;
+    retrieval?: Record<string, unknown>;
+    rerank?: Record<string, unknown>;
   };
 }
 
@@ -132,6 +146,7 @@ export interface RagSearchResult {
 export interface RagSearchResponse {
   ok: boolean;
   query: string;
+  caller?: string;
   mode: string;
   fallback_reason: string | null;
   top_k: number;
@@ -142,4 +157,21 @@ export interface RagSearchResponse {
   results: RagSearchResult[];
   code?: string;
   message?: string;
+}
+
+export interface RetrievalLog {
+  retrieval_id: string;
+  query: string;
+  mode: string;
+  top_k: number;
+  reranker_id: string;
+  fallback_reason: string | null;
+  caller: string;
+  created_at: string;
+}
+
+export interface RetrievalLogsResponse {
+  ok: boolean;
+  logs: RetrievalLog[];
+  count: number;
 }

@@ -54,6 +54,10 @@ class FailingEmbedder(FakeEmbedder):
         raise RuntimeError("embedding upstream unavailable")
 
 
+class OtherModelEmbedder(FakeEmbedder):
+    model = "other-embedding"
+
+
 class OpenAICompatibleEmbedderTests(unittest.TestCase):
     def test_embed_parses_openai_compatible_response(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -204,6 +208,34 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertEqual(3, result["results"][0]["dimension"])
         self.assertEqual("fake-embedding", result["results"][0]["model_id"])
 
+    def test_health_reports_runtime_modules_and_dimension_compatibility(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(texts=["alpha memory about SQLite vector storage"])
+
+        health = service.health()
+
+        self.assertEqual("openai_compatible_embedding", health["modules"]["embedding"]["id"])
+        self.assertEqual("sqlite_blob_vectorstore", health["modules"]["vectorstore"]["id"])
+        self.assertEqual("semantic_search", health["modules"]["retrieval"]["active"])
+        self.assertEqual("passthrough_reranker", health["modules"]["rerank"]["id"])
+        self.assertEqual("compatible", health["embedding_index"]["status"])
+        self.assertFalse(health["embedding_index"]["requires_reembedding"])
+        self.assertEqual("fake-embedding", health["embedding_index"]["current_model_id"])
+        self.assertEqual([3], health["embedding_index"]["current_model_dimensions"])
+
+    def test_health_flags_embedding_model_mismatch_for_reembedding(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(texts=["alpha memory about SQLite vector storage"])
+        service.close()
+
+        next_service = self.build_service(embedder=OtherModelEmbedder())
+
+        health = next_service.health()
+
+        self.assertEqual("model_mismatch", health["embedding_index"]["status"])
+        self.assertTrue(health["embedding_index"]["requires_reembedding"])
+        self.assertEqual("other-embedding", health["embedding_index"]["current_model_id"])
+
     def test_search_falls_back_to_keyword_when_embedding_fails(self) -> None:
         service = self.build_service(embedder=FailingEmbedder())
         service.ingest_demo(texts=["keyword fallback should find this chunk"])
@@ -215,6 +247,18 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertIn("embedding upstream unavailable", result["fallback_reason"])
         self.assertEqual(1, len(result["results"]))
         self.assertEqual("passthrough_reranker", result["results"][0]["reranker_id"])
+
+    def test_search_records_retrieval_logs_with_caller(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(texts=["alpha retrieval log memory"])
+
+        service.search(query="alpha", top_k=2, caller="webui_debug")
+        logs = service.list_retrieval_logs()
+
+        self.assertEqual(1, logs["count"])
+        self.assertEqual("webui_debug", logs["logs"][0]["caller"])
+        self.assertEqual("semantic", logs["logs"][0]["mode"])
+        self.assertEqual("alpha", logs["logs"][0]["query"])
 
     def test_chunk_edit_marks_embeddings_stale_and_reembed_restores_status(self) -> None:
         service = self.build_service()
@@ -318,6 +362,7 @@ class RagApiTests(unittest.TestCase):
                     "/api/search/test",
                     json={"query": "alpha", "top_k": 1},
                 )
+                retrieval_logs = client.get("/api/retrieval-logs")
                 chunks = client.get("/api/chunks")
                 chunk_id = ingest.json()["chunk_ids"][0]
                 chunk = client.get(f"/api/chunks/{chunk_id}")
@@ -335,6 +380,9 @@ class RagApiTests(unittest.TestCase):
                 self.assertFalse(formal_ingest.json()["duplicate"])
                 self.assertEqual(200, search.status_code)
                 self.assertEqual("semantic", search.json()["mode"])
+                self.assertEqual("webui_debug", search.json()["caller"])
+                self.assertEqual(200, retrieval_logs.status_code)
+                self.assertEqual("webui_debug", retrieval_logs.json()["logs"][0]["caller"])
                 self.assertEqual(200, chunks.status_code)
                 self.assertEqual(3, chunks.json()["count"])
                 self.assertEqual(200, chunk.status_code)
