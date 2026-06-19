@@ -24,6 +24,156 @@ Invoke-RestMethod `
   -Body '{"query":"UniRAG admin","top_k":5,"retriever_id":"hybrid_search","debug":true}'
 ```
 
+## Manual full-flow smoke test
+
+Use this checklist when you want to verify the local tool by hand before using
+it from Codex Desktop or another agent.
+
+1. Prepare local config.
+
+```powershell
+Copy-Item .env.example .env -ErrorAction SilentlyContinue
+notepad .env
+```
+
+Recommended local values:
+
+```dotenv
+VECMEM_EMBEDDING_API_BASE=https://api.xiaocaseai.com/v1
+VECMEM_EMBEDDING_API_KEY=<your-key>
+VECMEM_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-8B
+VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db
+VECMEM_RAW_MD_DIR=data/raw-md
+```
+
+The launch scripts load `.env.example` first and then `.env` as local overrides.
+Do not commit `.env`.
+
+2. Start the backend and Vue console.
+
+```powershell
+.\scripts\run-local-tool.ps1
+```
+
+Open `http://127.0.0.1:5173`. The API should be available at
+`http://127.0.0.1:8765`.
+
+3. Run the console flow in the RAG panel.
+
+- Confirm backend connection and module count are visible.
+- Ingest a short message.
+- Search it with `semantic_search`, `fallback_keyword_only`, and
+  `hybrid_search`.
+- Edit the returned chunk and confirm it is marked as needing embedding.
+- Run embedding reindex for `stale`.
+- Search again and confirm the edited content is returned.
+- Seed an eval query with the expected chunk id.
+- Run eval once for `semantic_search` and once for `hybrid_search`.
+- Check recent retrieval logs and eval runs.
+
+4. Run REST checks from another PowerShell window.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
+
+$ingest = Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/ingest/message `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"content":"UniRAG manual full flow memory about hybrid retrieval eval","source":"manual","role":"user","metadata":{"surface":"manual-rest"}}'
+
+$chunkId = $ingest.chunks[0].chunk_id
+
+Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8765/api/chunks/$chunkId" `
+  -Method Patch `
+  -ContentType "application/json" `
+  -Body '{"content":"UniRAG manual full flow memory after edit, hybrid retrieval should find this chunk."}'
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/reindex/embedding `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"scope":"stale"}'
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/search/test `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"query":"hybrid retrieval full flow","top_k":5,"retriever_id":"hybrid_search","debug":true}'
+
+Invoke-RestMethod http://127.0.0.1:8765/api/retrieval-logs
+
+$seed = Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/eval/seed `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body (@{
+    query = "hybrid retrieval full flow"
+    expected_chunk_ids = @($chunkId)
+    note = "manual smoke"
+  } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/eval/run `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body (@{
+    query_ids = @($seed.query_id)
+    retriever_id = "hybrid_search"
+    top_k = 5
+  } | ConvertTo-Json)
+
+Invoke-RestMethod http://127.0.0.1:8765/api/eval/runs
+```
+
+Expected result:
+
+- `/health` and `/api/rag/health` return healthy JSON.
+- ingest returns at least one chunk id.
+- edit marks the chunk for re-embedding.
+- reindex creates a completed embedding job.
+- search returns the edited chunk.
+- retrieval logs include the selected `retriever_id`.
+- eval run returns Recall@K, MRR, and nDCG fields.
+
+5. Run the MCP stdio service.
+
+```powershell
+.\scripts\run-mcp-server.ps1
+```
+
+For Codex Desktop, add the `mcp_servers.unirag-rag` block shown below to
+`C:\Users\30783\.codex\config.toml`, then restart Codex Desktop or open a new
+session. After that, ask the agent to call:
+
+- `rag_health`
+- `rag_ingest_message`
+- `rag_search`
+
+MCP intentionally stays smaller than the WebUI debug surface. It should not
+return WebUI-only debug score payloads.
+
+6. Fallback behavior to expect.
+
+- With embedding config present, semantic and hybrid retrieval should use stored
+  vectors.
+- Without embedding config, ingest/search can still run through keyword
+  fallback, but semantic quality will be lower.
+- `hybrid_search` is a minimal measurable blend, not a final ranking model.
+
+## Deferred local-tool risks
+
+Keep these risks visible for later hardening:
+
+- no authentication yet; keep the API on `127.0.0.1` unless doing a temporary
+  LAN demo
+- embedding reindex runs synchronously and can block on larger data
+- SQLite schema migration is lightweight and phase-local
+- eval seed labels are manual and small-scale
+- desktop packaging is still a local-tool path, not a signed production app
+
 ## Phase 05 reindex update
 
 The local console can now turn the Phase 04 `requires_reembedding` warning into
