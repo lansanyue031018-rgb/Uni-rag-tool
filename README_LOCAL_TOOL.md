@@ -1,5 +1,41 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 07 interface connector update
+
+The local console now makes the external agent boundary explicit.
+
+- `GET /api/interface/connectors` lists connector metadata:
+  `generic_mcp_connector`, `codex_desktop_mcp_connector`,
+  `rest_api_connector`, and `openclaw_mcp_connector`
+- `GET /api/interface/capabilities` maps internal RAG capabilities to MCP and
+  REST surfaces
+- MCP remains limited to the stable tools:
+  `rag_health`, `rag_ingest_message`, and `rag_search`
+- WebUI/admin-only capabilities stay out of MCP:
+  chunk edit/delete/re-embedding, embedding reindex, retrieval logs, and eval
+- the Vue console shows an Interface Gateway / Agent connectors card so you can
+  verify exposed tools and blocked admin/debug capabilities
+
+Quick REST checks:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/interface/connectors
+Invoke-RestMethod http://127.0.0.1:8765/api/interface/capabilities
+```
+
+Codex Desktop should keep using the existing MCP config block in this manual.
+After restarting Codex Desktop or opening a new session, the only expected
+UniRAG MCP tools are:
+
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
+
+Do not expose WebUI/admin-only endpoints as agent tools until authentication,
+authorization, and audit logging are added.
+
 ## Phase 06 retrieval quality / eval update
 
 The local console now has a minimal retrieval-quality loop:

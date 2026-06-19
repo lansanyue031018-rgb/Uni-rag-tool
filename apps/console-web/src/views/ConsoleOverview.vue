@@ -3,8 +3,13 @@ import { useQuery } from "@tanstack/vue-query";
 import { ElButton, ElSkeleton, ElTag } from "element-plus";
 import { computed } from "vue";
 
-import { fetchConsoleHealth, fetchModules } from "../api/console";
-import type { ModuleInfo, ModuleStatus } from "../api/types";
+import {
+  fetchConsoleHealth,
+  fetchInterfaceCapabilities,
+  fetchInterfaceConnectors,
+  fetchModules,
+} from "../api/console";
+import type { InterfaceConnector, ModuleInfo, ModuleStatus } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 import { useConsoleStore } from "../stores/console";
 import { hasConsoleConnectionError } from "./console-state";
@@ -21,6 +26,16 @@ const healthQuery = useQuery({
 const modulesQuery = useQuery({
   queryKey: ["console-modules", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchModules(runtimeConfig.apiBaseUrl),
+});
+
+const interfaceConnectorsQuery = useQuery({
+  queryKey: ["interface-connectors", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchInterfaceConnectors(runtimeConfig.apiBaseUrl),
+});
+
+const interfaceCapabilitiesQuery = useQuery({
+  queryKey: ["interface-capabilities", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchInterfaceCapabilities(runtimeConfig.apiBaseUrl),
 });
 
 const categoryLabels: Record<string, string> = {
@@ -68,7 +83,9 @@ const isConnecting = computed(
   () =>
     !isOffline.value &&
     (healthQuery.data.value === undefined ||
-      modulesQuery.data.value === undefined),
+      modulesQuery.data.value === undefined ||
+      interfaceConnectorsQuery.data.value === undefined ||
+      interfaceCapabilitiesQuery.data.value === undefined),
 );
 
 const endpointLabel = computed(
@@ -87,9 +104,15 @@ function moduleInitial(module: ModuleInfo): string {
   return module.name.trim().charAt(0).toUpperCase() || "M";
 }
 
+function connectorInitial(connector: InterfaceConnector): string {
+  return connector.name.trim().charAt(0).toUpperCase() || "C";
+}
+
 function retryAll(): void {
   void healthQuery.refetch();
   void modulesQuery.refetch();
+  void interfaceConnectorsQuery.refetch();
+  void interfaceCapabilitiesQuery.refetch();
 }
 </script>
 
@@ -199,6 +222,80 @@ function retryAll(): void {
             <strong>Console Shell</strong>
             <p>为桌面端和调试业务建立前端入口</p>
           </article>
+        </section>
+
+        <section class="interface-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">INTERFACE GATEWAY</span>
+              <h2>Agent connectors</h2>
+            </div>
+            <span class="module-summary">
+              active: {{ interfaceConnectorsQuery.data.value?.active_connector ?? "loading" }}
+            </span>
+          </div>
+
+          <div class="interface-summary-grid">
+            <article class="interface-summary-card">
+              <span>Agent-facing MCP tools</span>
+              <div class="capability-list">
+                <span
+                  v-for="tool in interfaceConnectorsQuery.data.value?.agent_exposed_tools ?? []"
+                  :key="tool"
+                >
+                  {{ tool }}
+                </span>
+              </div>
+            </article>
+            <article class="interface-summary-card">
+              <span>WebUI/admin only</span>
+              <div class="capability-list">
+                <span
+                  v-for="capability in interfaceCapabilitiesQuery.data.value?.webui_admin_only ?? []"
+                  :key="capability"
+                >
+                  {{ capability }}
+                </span>
+              </div>
+            </article>
+          </div>
+
+          <div class="connector-grid">
+            <article
+              v-for="connector in interfaceConnectorsQuery.data.value?.connectors ?? []"
+              :key="connector.id"
+              class="connector-card"
+              :class="`status-${connector.status}`"
+            >
+              <div class="module-card-head">
+                <div class="module-avatar">{{ connectorInitial(connector) }}</div>
+                <ElTag
+                  :type="connector.status === 'experimental' ? 'warning' : 'info'"
+                  effect="plain"
+                  round
+                >
+                  {{ statusLabel(connector.status) }}
+                </ElTag>
+              </div>
+              <span class="module-category">{{ connector.target_agent }}</span>
+              <h3>{{ connector.name }}</h3>
+              <code>{{ connector.id }}</code>
+              <p>{{ connector.description }}</p>
+              <div class="connector-meta">
+                <span>transport: {{ connector.transport_id }}</span>
+                <span>admin: {{ connector.permissions.admin ? "enabled" : "blocked" }}</span>
+                <span>debug: {{ connector.permissions.debug_search ? "enabled" : "blocked" }}</span>
+              </div>
+              <div class="capability-list">
+                <span v-for="tool in connector.exposed_tools" :key="tool">
+                  {{ tool }}
+                </span>
+                <span v-if="connector.exposed_tools.length === 0">
+                  no agent tools exposed
+                </span>
+              </div>
+            </article>
+          </div>
         </section>
 
         <section class="module-section">

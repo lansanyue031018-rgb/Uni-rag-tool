@@ -270,6 +270,10 @@ code {
   margin-top: 54px;
 }
 
+.interface-section {
+  margin-top: 54px;
+}
+
 .rag-admin-section {
   margin-top: 54px;
 }
@@ -322,6 +326,20 @@ code {
   margin-top: 22px;
 }
 
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.interface-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 24px;
+}
+
 .module-card {
   min-height: 310px;
   padding: 20px;
@@ -340,7 +358,33 @@ code {
   box-shadow: 0 16px 40px rgba(27, 59, 44, 0.08);
 }
 
+.connector-card,
+.interface-summary-card {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px 5px 16px 5px;
+  background: var(--paper);
+}
+
+.connector-card {
+  min-height: 300px;
+  display: flex;
+  flex-direction: column;
+}
+
 .module-card.status-coming_soon {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(23, 107, 76, 0.018),
+      rgba(23, 107, 76, 0.018) 8px,
+      transparent 8px,
+      transparent 16px
+    ),
+    var(--paper);
+}
+
+.connector-card.status-coming_soon {
   background:
     repeating-linear-gradient(
       -45deg,
@@ -385,7 +429,20 @@ code {
   font-weight: 600;
 }
 
+.connector-card h3 {
+  margin: 8px 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 600;
+}
+
 .module-card > code {
+  margin-top: 7px;
+  color: #849087;
+  font-size: 10px;
+}
+
+.connector-card > code {
   margin-top: 7px;
   color: #849087;
   font-size: 10px;
@@ -396,6 +453,25 @@ code {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.65;
+}
+
+.connector-card > p {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.interface-summary-card > span,
+.connector-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.connector-meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
 }
 
 .capability-list {
@@ -696,6 +772,10 @@ code {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .connector-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .rag-status-row,
   .rag-admin-grid {
     grid-template-columns: 1fr;
@@ -744,7 +824,9 @@ code {
   }
 
   .metrics-grid,
-  .module-grid {
+  .module-grid,
+  .connector-grid,
+  .interface-summary-grid {
     grid-template-columns: 1fr;
   }
 

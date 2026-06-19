@@ -19,9 +19,11 @@ warnings.filterwarnings(
 from fastapi.testclient import TestClient
 
 from vecmem.console_api.app import app as console_app
+from vecmem.console_api.interface import create_interface_router
 from vecmem.console_api.modules import create_modules_router
 from vecmem.core.config import ModuleConfiguration
 from vecmem.core.defaults import build_default_registry
+from vecmem.interface_gateway.registry import InterfaceRegistry
 
 
 class ModulesApiTests(unittest.TestCase):
@@ -58,6 +60,8 @@ class ModulesApiTests(unittest.TestCase):
                 "rerank",
                 "evaluation",
                 "visualization",
+                "agent_connector",
+                "transport_adapter",
             },
             set(payload["categories"]),
         )
@@ -189,6 +193,78 @@ class ModulesApiTests(unittest.TestCase):
         )
 
         self.assertEqual(0, result.returncode, result.stderr)
+
+
+class InterfaceApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        app = FastAPI()
+        app.include_router(create_interface_router(InterfaceRegistry()))
+        self.client = TestClient(app)
+
+    def test_standalone_console_app_exposes_interface_endpoints(self) -> None:
+        client = TestClient(console_app)
+
+        connectors = client.get("/api/interface/connectors")
+        capabilities = client.get("/api/interface/capabilities")
+
+        self.assertEqual(200, connectors.status_code)
+        self.assertEqual(200, capabilities.status_code)
+        self.assertTrue(connectors.json()["connectors"])
+        self.assertTrue(capabilities.json()["capabilities"])
+
+    def test_lists_agent_connectors_without_admin_tools(self) -> None:
+        response = self.client.get("/api/interface/connectors")
+
+        self.assertEqual(200, response.status_code)
+        payload = response.json()
+        connector_ids = {connector["id"] for connector in payload["connectors"]}
+
+        self.assertEqual("generic_mcp_connector", payload["active_connector"])
+        self.assertIn("generic_mcp_connector", connector_ids)
+        self.assertIn("codex_desktop_mcp_connector", connector_ids)
+        self.assertIn("rest_api_connector", connector_ids)
+        self.assertIn("openclaw_mcp_connector", connector_ids)
+        self.assertEqual(
+            ["rag_health", "rag_ingest_message", "rag_search"],
+            payload["agent_exposed_tools"],
+        )
+        self.assertIn("admin.eval_loop", payload["admin_only_capabilities"])
+
+        generic = next(
+            connector
+            for connector in payload["connectors"]
+            if connector["id"] == "generic_mcp_connector"
+        )
+        self.assertFalse(generic["permissions"]["admin"])
+        self.assertFalse(generic["permissions"]["debug_search"])
+        self.assertFalse(generic["permissions"]["eval"])
+
+    def test_capability_mapping_marks_webui_admin_boundaries(self) -> None:
+        response = self.client.get("/api/interface/capabilities")
+
+        self.assertEqual(200, response.status_code)
+        payload = response.json()
+        capability_by_id = {
+            capability["id"]: capability
+            for capability in payload["capabilities"]
+        }
+
+        self.assertEqual(
+            ["rag_health", "rag_ingest_message", "rag_search"],
+            payload["mcp_tools"],
+        )
+        self.assertEqual(
+            ["core.health", "core.ingest_message", "core.search"],
+            payload["agent_exposed"],
+        )
+        self.assertFalse(
+            capability_by_id["admin.embedding_reindex"]["exposed_to_agent"]
+        )
+        self.assertFalse(capability_by_id["admin.eval_loop"]["exposed_to_agent"])
+        self.assertEqual(
+            "POST /api/search/test",
+            capability_by_id["core.search"]["rest_endpoint"],
+        )
 
 
 if __name__ == "__main__":
