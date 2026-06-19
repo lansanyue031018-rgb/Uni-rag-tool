@@ -210,6 +210,8 @@ GET   /api/eval/queries
 POST  /api/eval/run
 GET   /api/eval/runs
 GET   /api/eval/runs/{run_id}
+GET   /api/visualization/chunks
+GET   /api/visualization/graph
 ```
 
 Configure the OpenAI-compatible embedding adapter with process environment
@@ -308,6 +310,26 @@ rag_search
 Chunk editing, soft delete, re-embedding, batch reindex, retrieval logs, and
 eval are intentionally marked WebUI/admin-only and are not exposed as MCP
 tools in this phase.
+
+### Visualization and connector resilience
+
+The Console API includes read-only visualization endpoints for local debugging:
+
+```txt
+GET /api/visualization/chunks
+GET /api/visualization/graph
+```
+
+`/api/visualization/chunks` returns chunk summaries joined with their raw
+message, document, embedding status, stale status, and deleted status.
+`/api/visualization/graph` returns a minimal lineage graph in the shape
+`raw_message -> document -> chunk -> embedding`. The full knowledge graph and
+embedding-space views remain later-stage work.
+
+Codex / Generic MCP remains the only verified live agent path. UniVA, Hermes,
+and OpenClaw live integrations are deferred until they are needed. Tests cover
+that connector registry failures or unknown connector ids do not break the core
+Console API or RAG health path.
 
 ---
 

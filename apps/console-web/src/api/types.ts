@@ -78,6 +78,85 @@ export interface InterfaceCapabilitiesResponse {
   mcp_tools: string[];
 }
 
+export interface VisualizationChunkItem {
+  chunk_id: string;
+  document_id: string;
+  raw_message_id: string | null;
+  content_preview: string;
+  char_count: number;
+  chunk_index: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+  document: {
+    document_id: string;
+    source: string | null;
+    doc_type: string | null;
+    md_path: string | null;
+    deleted_at: string | null;
+  };
+  raw_message: {
+    raw_message_id: string | null;
+    source: string | null;
+    role: string | null;
+    raw_md_path: string | null;
+  };
+  embedding_status: {
+    embedding_count: number;
+    embedded_count: number;
+    stale_count: number;
+    deleted: boolean;
+    needs_embedding: boolean;
+  };
+  embeddings: Array<{
+    embedding_id: string;
+    model_id: string;
+    dimension: number;
+    status: string;
+  }>;
+  lineage: string[];
+}
+
+export interface VisualizationChunksResponse {
+  ok: boolean;
+  type: "list";
+  view_id: "list_chunk_view";
+  items: VisualizationChunkItem[];
+  count: number;
+  message: string;
+}
+
+export interface VisualizationGraphNode {
+  id: string;
+  type: "raw_message" | "document" | "chunk" | "embedding" | string;
+  label: string;
+  data: Record<string, unknown>;
+}
+
+export interface VisualizationGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  type: string;
+}
+
+export interface VisualizationGraphResponse {
+  ok: boolean;
+  type: "graph";
+  view_id: "graph_knowledge_view";
+  status: string;
+  nodes: VisualizationGraphNode[];
+  edges: VisualizationGraphEdge[];
+  count: {
+    nodes: number;
+    edges: number;
+    chunks: number;
+  };
+  message: string;
+}
+
 export interface RagHealth {
   status: string;
   pipeline: {

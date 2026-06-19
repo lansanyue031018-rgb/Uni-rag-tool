@@ -128,12 +128,12 @@ def build_default_registry() -> ModuleRegistry:
             "LLM-based retrieval quality evaluation.",
             ["llm_judge"],
         ),
-        _placeholder(
+        _implemented(
             "list_chunk_view",
             "Chunk List View",
             "visualization",
-            "List-based chunk visualization.",
-            ["list"],
+            "Read-only chunk, raw message, document, and embedding status view.",
+            ["list", "lineage", "embedding_status"],
         ),
         _placeholder(
             "graph_knowledge_view",

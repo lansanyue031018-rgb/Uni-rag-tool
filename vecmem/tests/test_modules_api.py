@@ -4,6 +4,7 @@ import unittest
 import importlib.util
 import subprocess
 import sys
+import tempfile
 import warnings
 from pathlib import Path
 from urllib.error import URLError
@@ -20,10 +21,18 @@ from fastapi.testclient import TestClient
 
 from vecmem.console_api.app import app as console_app
 from vecmem.console_api.interface import create_interface_router
-from vecmem.console_api.modules import create_modules_router
+from vecmem.console_api.modules import create_modules_router, module_registry_health_payload
+from vecmem.console_api.rag import create_rag_router
 from vecmem.core.config import ModuleConfiguration
 from vecmem.core.defaults import build_default_registry
 from vecmem.interface_gateway.registry import InterfaceRegistry
+from vecmem.rag.service import RagService
+from vecmem.vectorstores.sqlite_blob import SQLiteBlobVectorStore
+
+
+class BrokenInterfaceRegistry(InterfaceRegistry):
+    def to_connectors_payload(self) -> dict[str, object]:
+        raise RuntimeError("connector registry unavailable")
 
 
 class ModulesApiTests(unittest.TestCase):
@@ -265,6 +274,52 @@ class InterfaceApiTests(unittest.TestCase):
             "POST /api/search/test",
             capability_by_id["core.search"]["rest_endpoint"],
         )
+
+    def test_unknown_connector_health_is_isolated(self) -> None:
+        registry = InterfaceRegistry()
+
+        result = registry.connector_health("missing_connector")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("unknown_connector", result["status"])
+        self.assertIn("unaffected", result["message"])
+
+    def test_connector_registry_failure_does_not_break_console_or_rag(self) -> None:
+        registry = build_default_registry()
+        configuration = ModuleConfiguration(registry)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "rag.db")),
+                embedder=None,
+                embedding_config_error="test embedding disabled",
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                app = FastAPI()
+                app.include_router(create_modules_router(registry, configuration))
+                app.include_router(create_rag_router(lambda: service))
+                app.include_router(create_interface_router(BrokenInterfaceRegistry()))
+
+                @app.get("/health")
+                async def health() -> dict[str, object]:
+                    return module_registry_health_payload(registry, configuration)
+
+                client = TestClient(app, raise_server_exceptions=False)
+
+                interface = client.get("/api/interface/connectors")
+                health_response = client.get("/health")
+                modules = client.get("/api/modules")
+                rag_health = client.get("/api/rag/health")
+
+                self.assertEqual(500, interface.status_code)
+                self.assertEqual(200, health_response.status_code)
+                self.assertEqual("ok", health_response.json()["status"])
+                self.assertEqual(200, modules.status_code)
+                self.assertTrue(modules.json()["modules"])
+                self.assertEqual(200, rag_health.status_code)
+                self.assertEqual("ok", rag_health.json()["status"])
+            finally:
+                service.close()
 
 
 if __name__ == "__main__":

@@ -219,6 +219,31 @@ class InterfaceRegistry:
     def active_connector_id(self) -> str:
         return self._active_connector_id
 
+    def connector_health(self, connector_id: str) -> dict[str, object]:
+        connector = next(
+            (
+                connector
+                for connector in self._connectors
+                if connector.id == connector_id
+            ),
+            None,
+        )
+        if connector is None:
+            return {
+                "ok": False,
+                "connector_id": connector_id,
+                "status": "unknown_connector",
+                "message": "connector is not registered; core console and RAG APIs are unaffected",
+            }
+        return {
+            "ok": connector.status in {"stable", "experimental"},
+            "connector_id": connector.id,
+            "status": connector.status,
+            "transport_id": connector.transport_id,
+            "exposed_tools": connector.exposed_tools,
+            "message": "connector metadata is available",
+        }
+
     def to_connectors_payload(self) -> dict[str, object]:
         connectors = self.list_connectors()
         capabilities = self.list_capabilities()

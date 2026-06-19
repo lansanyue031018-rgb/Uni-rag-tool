@@ -217,6 +217,81 @@ const chunksPayload = {
   ],
 };
 
+const visualizationChunksPayload = {
+  ok: true,
+  type: "list",
+  view_id: "list_chunk_view",
+  count: 1,
+  message: "read-only chunk, document, raw message, and embedding status view",
+  items: [
+    {
+      chunk_id: "chunk_1",
+      document_id: "doc_1",
+      raw_message_id: "raw_1",
+      content_preview: "alpha chunk memory",
+      char_count: 18,
+      chunk_index: 0,
+      status: "embedded",
+      created_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+      edited_at: null,
+      deleted_at: null,
+      document: {
+        document_id: "doc_1",
+        source: "manual",
+        doc_type: "raw_message",
+        md_path: "data/raw-md/2026-06-18.md",
+        deleted_at: null,
+      },
+      raw_message: {
+        raw_message_id: "raw_1",
+        source: "manual",
+        role: "user",
+        raw_md_path: "data/raw-md/2026-06-18.md",
+      },
+      embedding_status: {
+        embedding_count: 1,
+        embedded_count: 1,
+        stale_count: 0,
+        deleted: false,
+        needs_embedding: false,
+      },
+      embeddings: [
+        {
+          embedding_id: "emb_1",
+          model_id: "fake-embedding",
+          dimension: 3,
+          status: "embedded",
+        },
+      ],
+      lineage: ["raw_1", "doc_1", "chunk_1", "emb_1"],
+    },
+  ],
+};
+
+const visualizationGraphPayload = {
+  ok: true,
+  type: "graph",
+  view_id: "graph_knowledge_view",
+  status: "minimal",
+  nodes: [
+    { id: "raw_1", type: "raw_message", label: "raw_1", data: {} },
+    { id: "doc_1", type: "document", label: "doc_1", data: {} },
+    { id: "chunk_1", type: "chunk", label: "chunk_1", data: {} },
+    { id: "emb_1", type: "embedding", label: "fake-embedding", data: {} },
+  ],
+  edges: [
+    {
+      id: "raw_1->doc_1:creates_document",
+      source: "raw_1",
+      target: "doc_1",
+      type: "creates_document",
+    },
+  ],
+  count: { nodes: 4, edges: 1, chunks: 1 },
+  message: "minimal lineage graph; full knowledge graph remains coming_soon",
+};
+
 const retrievalLogsPayload = {
   ok: true,
   count: 1,
@@ -261,6 +336,12 @@ function stubConsoleFetch(): void {
       }
       if (url.endsWith("/api/rag/health")) {
         return Promise.resolve(jsonResponse(ragHealthPayload));
+      }
+      if (url.includes("/api/visualization/chunks")) {
+        return Promise.resolve(jsonResponse(visualizationChunksPayload));
+      }
+      if (url.includes("/api/visualization/graph")) {
+        return Promise.resolve(jsonResponse(visualizationGraphPayload));
       }
       if (url.includes("/api/retrieval-logs")) {
         return Promise.resolve(jsonResponse(retrievalLogsPayload));
@@ -321,6 +402,9 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("OpenClaw MCP Connector");
     expect(wrapper.text()).toContain("rag_search");
     expect(wrapper.text()).toContain("admin.eval_loop");
+    expect(wrapper.text()).toContain("Memory Map");
+    expect(wrapper.text()).toContain("graph_knowledge_view");
+    expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
     expect(wrapper.text()).toContain("RAG admin panel");
     expect(wrapper.text()).toContain("alpha chunk memory");
     expect(wrapper.text()).toContain("passthrough_reranker");

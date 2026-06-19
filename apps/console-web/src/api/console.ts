@@ -17,6 +17,8 @@ import type {
   RegistryHealth,
   RetrievalLogsResponse,
   RetrieverId,
+  VisualizationChunksResponse,
+  VisualizationGraphResponse,
 } from "./types";
 
 function endpoint(baseUrl: string, path: string): string {
@@ -73,6 +75,24 @@ export function fetchInterfaceCapabilities(
 ): Promise<InterfaceCapabilitiesResponse> {
   return requestJson<InterfaceCapabilitiesResponse>(
     endpoint(baseUrl, "/api/interface/capabilities"),
+  );
+}
+
+export function fetchVisualizationChunks(
+  baseUrl: string,
+  limit = 20,
+): Promise<VisualizationChunksResponse> {
+  return requestJson<VisualizationChunksResponse>(
+    endpoint(baseUrl, `/api/visualization/chunks?limit=${limit}`),
+  );
+}
+
+export function fetchVisualizationGraph(
+  baseUrl: string,
+  limit = 20,
+): Promise<VisualizationGraphResponse> {
+  return requestJson<VisualizationGraphResponse>(
+    endpoint(baseUrl, `/api/visualization/graph?limit=${limit}`),
   );
 }
 

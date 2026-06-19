@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vecmem.console_api.rag import create_rag_router
+from vecmem.console_api.visualization import create_visualization_router
 from vecmem.embedding.openai_compatible import OpenAICompatibleEmbedder
 from vecmem.interface_gateway.mcp_stdio_server import McpStdioServer
 from vecmem.rag.service import RagService
@@ -404,6 +405,32 @@ class RagRuntimeTests(unittest.TestCase):
         search = service.search(query="removable", top_k=1)
         self.assertEqual([], search["results"])
 
+    def test_visualization_views_show_lineage_and_deleted_status(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_message(
+            content="alpha visualization lineage memory",
+            source="manual",
+            role="user",
+        )
+        chunk_id = ingest["chunk_id"]
+        service.delete_chunk(chunk_id=chunk_id)
+
+        chunks = service.visualization_chunks()
+        graph = service.visualization_graph()
+
+        self.assertTrue(chunks["ok"])
+        self.assertEqual("list_chunk_view", chunks["view_id"])
+        self.assertEqual(1, chunks["count"])
+        item = chunks["items"][0]
+        self.assertEqual(chunk_id, item["chunk_id"])
+        self.assertTrue(item["embedding_status"]["deleted"])
+        self.assertEqual("manual", item["raw_message"]["source"])
+        self.assertIn(ingest["raw_message_id"], item["lineage"])
+        self.assertTrue(graph["ok"])
+        self.assertEqual("graph_knowledge_view", graph["view_id"])
+        self.assertGreaterEqual(graph["count"]["nodes"], 3)
+        self.assertIn("full knowledge graph remains coming_soon", graph["message"])
+
 
 class RagApiTests(unittest.TestCase):
     def test_message_ingest_rejects_invalid_created_at_with_400(self) -> None:
@@ -445,6 +472,7 @@ class RagApiTests(unittest.TestCase):
             try:
                 app = FastAPI()
                 app.include_router(create_rag_router(lambda: service))
+                app.include_router(create_visualization_router(lambda: service))
                 client = TestClient(app)
 
                 health = client.get("/api/rag/health")
@@ -504,6 +532,8 @@ class RagApiTests(unittest.TestCase):
                     json={"scope": "all"},
                 )
                 reindex_jobs = client.get("/api/reindex/jobs")
+                visualization_chunks = client.get("/api/visualization/chunks")
+                visualization_graph = client.get("/api/visualization/graph")
 
                 self.assertEqual(200, health.status_code)
                 self.assertEqual("ok", health.json()["status"])
@@ -542,6 +572,12 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual("completed", reindex.json()["job"]["status"])
                 self.assertEqual(200, reindex_jobs.status_code)
                 self.assertGreaterEqual(reindex_jobs.json()["count"], 1)
+                self.assertEqual(200, visualization_chunks.status_code)
+                self.assertEqual("list_chunk_view", visualization_chunks.json()["view_id"])
+                self.assertGreaterEqual(visualization_chunks.json()["count"], 3)
+                self.assertEqual(200, visualization_graph.status_code)
+                self.assertEqual("graph_knowledge_view", visualization_graph.json()["view_id"])
+                self.assertGreaterEqual(visualization_graph.json()["count"]["nodes"], 3)
             finally:
                 service.close()
 

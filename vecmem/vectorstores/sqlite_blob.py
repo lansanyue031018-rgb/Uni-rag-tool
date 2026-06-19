@@ -1108,6 +1108,52 @@ class SQLiteBlobVectorStore:
         ).fetchone()
         return int(row["count"] if row is not None else 0)
 
+    def list_visualization_chunks(
+        self,
+        *,
+        limit: int = 50,
+        include_deleted: bool = True,
+    ) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        deleted_clause = "" if include_deleted else "WHERE chunks.deleted_at IS NULL"
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                chunks.id AS chunk_id,
+                chunks.document_id AS document_id,
+                chunks.raw_message_id AS raw_message_id,
+                chunks.content AS content,
+                chunks.chunk_index AS chunk_index,
+                chunks.created_at AS created_at,
+                chunks.updated_at AS updated_at,
+                chunks.edited_at AS edited_at,
+                chunks.deleted_at AS deleted_at,
+                chunks.status AS status,
+                chunks.char_count AS char_count,
+                documents.source AS document_source,
+                documents.doc_type AS document_type,
+                documents.md_path AS document_md_path,
+                documents.deleted_at AS document_deleted_at,
+                raw_messages.source AS raw_source,
+                raw_messages.role AS raw_role,
+                raw_messages.raw_md_path AS raw_md_path,
+                COUNT(embeddings.id) AS embedding_count,
+                SUM(CASE WHEN embeddings.status = 'embedded' THEN 1 ELSE 0 END) AS embedded_count,
+                SUM(CASE WHEN embeddings.status = 'stale' THEN 1 ELSE 0 END) AS stale_count,
+                GROUP_CONCAT(embeddings.id || '|' || embeddings.model_id || '|' || embeddings.dimension || '|' || embeddings.status) AS embedding_rows
+            FROM chunks
+            LEFT JOIN documents ON documents.id = chunks.document_id
+            LEFT JOIN raw_messages ON raw_messages.id = chunks.raw_message_id
+            LEFT JOIN embeddings ON embeddings.chunk_id = chunks.id
+            {deleted_clause}
+            GROUP BY chunks.id
+            ORDER BY chunks.updated_at DESC, chunks.created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._visualization_chunk_row(row) for row in rows]
+
     def list_chunks(self, *, limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 200))
         deleted_clause = "" if include_deleted else "WHERE chunks.deleted_at IS NULL"
@@ -1275,6 +1321,70 @@ class SQLiteBlobVectorStore:
         )
         summary["content"] = row["content"]
         return summary
+
+    def _visualization_chunk_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        content = str(row["content"])
+        embeddings: list[dict[str, Any]] = []
+        for encoded in str(row["embedding_rows"] or "").split(","):
+            if not encoded:
+                continue
+            embedding_id, model_id, dimension, status = (encoded.split("|") + ["", "", "", ""])[:4]
+            embeddings.append(
+                {
+                    "embedding_id": embedding_id,
+                    "model_id": model_id,
+                    "dimension": int(dimension or 0),
+                    "status": status,
+                }
+            )
+        raw_message_id = row["raw_message_id"]
+        document_id = row["document_id"]
+        chunk_id = row["chunk_id"]
+        lineage = [
+            value
+            for value in [
+                raw_message_id,
+                document_id,
+                chunk_id,
+                *(embedding["embedding_id"] for embedding in embeddings),
+            ]
+            if value
+        ]
+        return {
+            "chunk_id": chunk_id,
+            "document_id": document_id,
+            "raw_message_id": raw_message_id,
+            "content_preview": content[:180],
+            "char_count": int(row["char_count"] or len(content)),
+            "chunk_index": int(row["chunk_index"] or 0),
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "edited_at": row["edited_at"],
+            "deleted_at": row["deleted_at"],
+            "document": {
+                "document_id": document_id,
+                "source": row["document_source"],
+                "doc_type": row["document_type"],
+                "md_path": row["document_md_path"],
+                "deleted_at": row["document_deleted_at"],
+            },
+            "raw_message": {
+                "raw_message_id": raw_message_id,
+                "source": row["raw_source"],
+                "role": row["raw_role"],
+                "raw_md_path": row["raw_md_path"],
+            },
+            "embedding_status": {
+                "embedding_count": int(row["embedding_count"] or 0),
+                "embedded_count": int(row["embedded_count"] or 0),
+                "stale_count": int(row["stale_count"] or 0),
+                "deleted": row["deleted_at"] is not None,
+                "needs_embedding": row["status"] == "needs_embedding",
+            },
+            "embeddings": embeddings,
+            "lineage": lineage,
+        }
 
     def _metadata(self, value: str) -> dict[str, Any]:
         try:

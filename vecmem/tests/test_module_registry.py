@@ -90,6 +90,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "passthrough_reranker",
                 "generic_mcp_connector",
                 "mcp_stdio_transport",
+                "list_chunk_view",
             }
         }
         self.assertEqual(
@@ -102,6 +103,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "passthrough_reranker",
                 "generic_mcp_connector",
                 "mcp_stdio_transport",
+                "list_chunk_view",
             },
             set(implemented),
         )
