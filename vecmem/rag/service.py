@@ -65,6 +65,13 @@ class RagService:
         embedding_index = self.store.embedding_index_summary(
             current_model_id=current_model_id,
         )
+        pending_reembedding_count = self.store.pending_reembedding_count(
+            current_model_id=current_model_id,
+        )
+        latest_reindex_job = self.store.latest_embedding_job()
+        pending_embedding_jobs = self.store.embedding_job_count(
+            statuses={"pending", "running"},
+        )
         embedding_module_id = (
             getattr(self.embedder, "module_id", "openai_compatible_embedding")
             if self.embedder is not None
@@ -83,6 +90,9 @@ class RagService:
             },
             "embedding": embedding_health,
             "embedding_index": embedding_index,
+            "pending_embedding_jobs": pending_embedding_jobs,
+            "pending_reembedding_count": pending_reembedding_count,
+            "latest_reindex_job": latest_reindex_job,
             "vector_store": store_health,
             "modules": {
                 "embedding": {
@@ -436,6 +446,102 @@ class RagService:
             "ok": True,
             "chunk": self.store.get_chunk(chunk_id),
             "embedding": record,
+        }
+
+    def reindex_embeddings(
+        self,
+        *,
+        scope: str = "stale",
+        limit: int | None = None,
+    ) -> dict[str, object]:
+        clean_scope = scope.strip()
+        if clean_scope not in {"model_mismatch", "stale", "all"}:
+            return {
+                "ok": False,
+                "code": "INVALID_REINDEX_SCOPE",
+                "message": "scope must be one of: model_mismatch, stale, all",
+            }
+        if self.embedder is None:
+            return {
+                "ok": False,
+                "code": "EMBEDDING_UNCONFIGURED",
+                "message": self.embedding_config_error or "embedding is not configured",
+            }
+
+        chunks = self.store.select_chunks_for_reembedding(
+            scope=clean_scope,
+            current_model_id=self.embedder.model,
+            limit=limit,
+        )
+        job = self.store.create_embedding_job(
+            scope=clean_scope,
+            target_model_id=self.embedder.model,
+            total_chunks=len(chunks),
+        )
+        job_id = str(job["job_id"])
+        if not chunks:
+            completed = self.store.finish_embedding_job(
+                job_id=job_id,
+                status="completed",
+            )
+            return {
+                "ok": True,
+                "job": completed,
+                "processed_chunk_ids": [],
+                "failed_chunks": [],
+            }
+
+        self.store.start_embedding_job(job_id)
+        processed_chunk_ids: list[str] = []
+        failed_chunks: list[dict[str, str]] = []
+        for chunk in chunks:
+            chunk_id = str(chunk["chunk_id"])
+            try:
+                vector = self.embedder.embed([str(chunk["content"])])[0]
+                self.store.upsert_embedding(
+                    chunk_id=chunk_id,
+                    embedding_id=vector.embedding_id,
+                    model_id=vector.model_id,
+                    vector=vector.vector,
+                )
+                self.store.record_embedding_job_progress(
+                    job_id=job_id,
+                    succeeded=True,
+                )
+                processed_chunk_ids.append(chunk_id)
+            except Exception as exc:  # pragma: no cover - upstream errors vary
+                message = str(exc)
+                self.store.record_embedding_job_progress(
+                    job_id=job_id,
+                    succeeded=False,
+                    error_message=message,
+                )
+                failed_chunks.append({"chunk_id": chunk_id, "message": message})
+
+        if not failed_chunks:
+            status = "completed"
+        elif processed_chunk_ids:
+            status = "partial_failed"
+        else:
+            status = "failed"
+        finished = self.store.finish_embedding_job(
+            job_id=job_id,
+            status=status,
+            error_message=failed_chunks[0]["message"] if failed_chunks else None,
+        )
+        return {
+            "ok": status in {"completed", "partial_failed"},
+            "job": finished,
+            "processed_chunk_ids": processed_chunk_ids,
+            "failed_chunks": failed_chunks,
+        }
+
+    def list_reindex_jobs(self, *, limit: int = 20) -> dict[str, object]:
+        jobs = self.store.list_embedding_jobs(limit=limit)
+        return {
+            "ok": True,
+            "jobs": jobs,
+            "count": len(jobs),
         }
 
     def search(

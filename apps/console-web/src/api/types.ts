@@ -48,6 +48,9 @@ export interface RagHealth {
     current_model_dimensions: number[];
     models: Array<Record<string, unknown>>;
   };
+  pending_embedding_jobs?: number;
+  pending_reembedding_count?: number;
+  latest_reindex_job?: ReindexJob | null;
   vector_store: {
     ok: boolean;
     vector_store_id: string;
@@ -61,6 +64,39 @@ export interface RagHealth {
     retrieval?: Record<string, unknown>;
     rerank?: Record<string, unknown>;
   };
+}
+
+export type ReindexScope = "model_mismatch" | "stale" | "all";
+
+export interface ReindexJob {
+  job_id: string;
+  scope: ReindexScope;
+  status: string;
+  target_model_id: string | null;
+  total_chunks: number;
+  processed_chunks: number;
+  succeeded_chunks: number;
+  failed_chunks: number;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export interface ReindexEmbeddingResponse {
+  ok: boolean;
+  job?: ReindexJob | null;
+  processed_chunk_ids?: string[];
+  failed_chunks?: Array<{ chunk_id: string; message: string }>;
+  code?: string;
+  message?: string;
+}
+
+export interface ReindexJobsResponse {
+  ok: boolean;
+  jobs: ReindexJob[];
+  count: number;
 }
 
 export interface RagEmbeddingRecord {

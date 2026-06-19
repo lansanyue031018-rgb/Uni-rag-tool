@@ -60,6 +60,9 @@ const ragHealthPayload = {
     current_model_dimensions: [3],
     models: [],
   },
+  pending_embedding_jobs: 0,
+  pending_reembedding_count: 0,
+  latest_reindex_job: null,
   vector_store: {
     ok: true,
     vector_store_id: "sqlite_blob_vectorstore",
@@ -88,6 +91,28 @@ const ragHealthPayload = {
       status: "passthrough",
     },
   },
+};
+
+const reindexJobsPayload = {
+  ok: true,
+  count: 1,
+  jobs: [
+    {
+      job_id: "embedding_job_1",
+      scope: "stale",
+      status: "completed",
+      target_model_id: "fake-embedding",
+      total_chunks: 1,
+      processed_chunks: 1,
+      succeeded_chunks: 1,
+      failed_chunks: 0,
+      error_message: null,
+      created_at: "2026-06-18T00:00:00Z",
+      started_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+      finished_at: "2026-06-18T00:00:00Z",
+    },
+  ],
 };
 
 const chunksPayload = {
@@ -154,6 +179,9 @@ function stubConsoleFetch(): void {
       if (url.includes("/api/retrieval-logs")) {
         return Promise.resolve(jsonResponse(retrievalLogsPayload));
       }
+      if (url.includes("/api/reindex/jobs")) {
+        return Promise.resolve(jsonResponse(reindexJobsPayload));
+      }
       if (url.includes("/api/chunks")) {
         return Promise.resolve(jsonResponse(chunksPayload));
       }
@@ -207,6 +235,8 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("passthrough_reranker");
     expect(wrapper.text()).toContain("openai_compatible_embedding");
     expect(wrapper.text()).toContain("webui_debug");
+    expect(wrapper.text()).toContain("Rebuild embedding index");
+    expect(wrapper.text()).toContain("1 / 1 embedded");
   });
 
   it("shows a retryable error when the backend is offline", async () => {

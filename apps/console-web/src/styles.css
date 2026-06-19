@@ -549,7 +549,8 @@ code {
 }
 
 .rag-tool-card textarea,
-.rag-tool-card input {
+.rag-tool-card input,
+.rag-tool-card select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -564,7 +565,8 @@ code {
   resize: vertical;
 }
 
-.rag-tool-card input {
+.rag-tool-card input,
+.rag-tool-card select {
   height: 38px;
   padding: 0 10px;
 }

@@ -7,13 +7,15 @@ import {
   fetchChunk,
   fetchChunks,
   fetchRagHealth,
+  fetchReindexJobs,
   fetchRetrievalLogs,
   ingestMessage,
   reembedChunk,
+  reindexEmbeddings,
   searchRag,
   updateChunk,
 } from "../api/console";
-import type { RagSearchResponse } from "../api/types";
+import type { RagSearchResponse, ReindexScope } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 
 const ingestText = ref("UniRAG local RAG admin test memory");
@@ -21,6 +23,7 @@ const searchQuery = ref("UniRAG admin");
 const topK = ref(5);
 const selectedChunkId = ref("");
 const editContent = ref("");
+const reindexScope = ref<ReindexScope>("stale");
 const actionMessage = ref("");
 const actionError = ref("");
 const isWorking = ref(false);
@@ -40,6 +43,12 @@ const chunksQuery = useQuery({
 const retrievalLogsQuery = useQuery({
   queryKey: ["retrieval-logs", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchRetrievalLogs(runtimeConfig.apiBaseUrl),
+  refetchInterval: 15_000,
+});
+
+const reindexJobsQuery = useQuery({
+  queryKey: ["reindex-jobs", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchReindexJobs(runtimeConfig.apiBaseUrl),
   refetchInterval: 15_000,
 });
 
@@ -83,6 +92,11 @@ async function refreshChunks(): Promise<void> {
 
 async function refreshRetrievalLogs(): Promise<void> {
   await retrievalLogsQuery.refetch();
+}
+
+async function refreshReindexJobs(): Promise<void> {
+  await reindexJobsQuery.refetch();
+  await ragHealthQuery.refetch();
 }
 
 async function ingest(): Promise<void> {
@@ -190,6 +204,31 @@ async function reembedSelectedChunk(): Promise<void> {
   }
 }
 
+async function startReindex(): Promise<void> {
+  isWorking.value = true;
+  try {
+    const result = await reindexEmbeddings(
+      runtimeConfig.apiBaseUrl,
+      reindexScope.value,
+    );
+    if (!result.ok && result.job?.status !== "partial_failed") {
+      throw new Error(result.message ?? result.job?.error_message ?? "Reindex failed.");
+    }
+    const job = result.job;
+    setMessage(
+      job
+        ? `Reindex ${job.status}: ${job.succeeded_chunks}/${job.total_chunks} chunks embedded.`
+        : "Reindex completed.",
+    );
+    await refreshChunks();
+    await refreshReindexJobs();
+  } catch (error) {
+    setError(error);
+  } finally {
+    isWorking.value = false;
+  }
+}
+
 async function deleteSelectedChunk(): Promise<void> {
   if (!selectedChunkId.value) {
     setError("Select a chunk first.");
@@ -253,6 +292,13 @@ async function deleteSelectedChunk(): Promise<void> {
           {{ embeddingIndex?.requires_reembedding ? "re-embedding required" : `dims ${embeddingIndex?.current_model_dimensions?.join(",") || "pending"}` }}
         </code>
       </article>
+      <article class="rag-status-card">
+        <span>Reindex queue</span>
+        <strong>{{ ragHealthQuery.data.value?.pending_reembedding_count ?? 0 }} pending</strong>
+        <code>
+          latest: {{ ragHealthQuery.data.value?.latest_reindex_job?.status ?? "none" }}
+        </code>
+      </article>
     </div>
 
     <div v-if="actionMessage" class="rag-message">{{ actionMessage }}</div>
@@ -288,6 +334,37 @@ async function deleteSelectedChunk(): Promise<void> {
               </button>
             </li>
           </ol>
+        </div>
+      </article>
+
+      <article class="rag-tool-card">
+        <h3>Rebuild embedding index</h3>
+        <label>
+          Scope
+          <select v-model="reindexScope" aria-label="Reindex scope">
+            <option value="stale">Stale chunks only</option>
+            <option value="model_mismatch">Model mismatch</option>
+            <option value="all">All active chunks</option>
+          </select>
+        </label>
+        <button type="button" :disabled="isWorking" @click="startReindex">
+          Start rebuild
+        </button>
+        <button type="button" :disabled="reindexJobsQuery.isFetching.value" @click="refreshReindexJobs">
+          Refresh jobs
+        </button>
+        <div class="chunk-list">
+          <button
+            v-for="job in reindexJobsQuery.data.value?.jobs ?? []"
+            :key="job.job_id"
+            type="button"
+          >
+            <span>{{ job.scope }} / {{ job.status }}</span>
+            <strong>{{ job.succeeded_chunks }} / {{ job.total_chunks }} embedded</strong>
+            <small>
+              failed {{ job.failed_chunks }} 路 {{ job.target_model_id ?? "unconfigured" }}
+            </small>
+          </button>
         </div>
       </article>
 

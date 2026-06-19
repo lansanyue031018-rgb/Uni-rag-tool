@@ -7,10 +7,12 @@ import {
   fetchConsoleHealth,
   fetchModules,
   fetchRagHealth,
+  fetchReindexJobs,
   fetchRetrievalLogs,
   ingestDemoText,
   ingestMessage,
   reembedChunk,
+  reindexEmbeddings,
   searchRag,
   updateChunk,
 } from "./console";
@@ -94,6 +96,8 @@ describe("Console API", () => {
     await fetchChunk("http://127.0.0.1:8765", "chunk_1");
     await updateChunk("http://127.0.0.1:8765", "chunk_1", "edited");
     await reembedChunk("http://127.0.0.1:8765", "chunk_1");
+    await reindexEmbeddings("http://127.0.0.1:8765", "stale");
+    await fetchReindexJobs("http://127.0.0.1:8765");
     await deleteChunk("http://127.0.0.1:8765", "chunk_1");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -152,6 +156,19 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       9,
+      "http://127.0.0.1:8765/api/reindex/embedding",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ scope: "stale" }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      10,
+      "http://127.0.0.1:8765/api/reindex/jobs?limit=20",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      11,
       "http://127.0.0.1:8765/api/chunks/chunk_1",
       expect.objectContaining({ method: "DELETE" }),
     );
