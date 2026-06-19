@@ -101,10 +101,33 @@ class SQLiteBlobVectorStore:
                 id TEXT PRIMARY KEY,
                 query TEXT NOT NULL,
                 mode TEXT NOT NULL,
+                retriever_id TEXT,
                 top_k INTEGER NOT NULL,
                 reranker_id TEXT NOT NULL,
                 fallback_reason TEXT,
                 caller TEXT NOT NULL DEFAULT 'mcp_agent',
+                debug_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS eval_queries (
+                id TEXT PRIMARY KEY,
+                query TEXT NOT NULL,
+                expected_chunk_ids_json TEXT NOT NULL,
+                tags_json TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS eval_runs (
+                id TEXT PRIMARY KEY,
+                eval_query_id TEXT NOT NULL,
+                top_k INTEGER NOT NULL,
+                retrieved_chunk_ids_json TEXT NOT NULL,
+                recall_at_k REAL,
+                mrr REAL,
+                ndcg REAL,
+                vector_store TEXT,
+                embedding_model TEXT,
+                retriever TEXT,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS embedding_jobs (
@@ -198,6 +221,15 @@ class SQLiteBlobVectorStore:
             self._conn.execute(
                 "ALTER TABLE retrieval_logs ADD COLUMN caller TEXT NOT NULL DEFAULT 'mcp_agent'"
             )
+        if "retriever_id" not in retrieval_columns:
+            self._conn.execute("ALTER TABLE retrieval_logs ADD COLUMN retriever_id TEXT")
+        if "debug_json" not in retrieval_columns:
+            self._conn.execute(
+                "ALTER TABLE retrieval_logs ADD COLUMN debug_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        self._conn.execute(
+            "UPDATE retrieval_logs SET retriever_id = mode WHERE retriever_id IS NULL"
+        )
 
         raw_rows = self._conn.execute(
             "SELECT id, content, created_at FROM raw_messages WHERE updated_at IS NULL OR content_hash IS NULL"
@@ -263,6 +295,10 @@ class SQLiteBlobVectorStore:
                 ON chunks(content_hash);
             CREATE INDEX IF NOT EXISTS idx_retrieval_logs_created_at
                 ON retrieval_logs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_eval_queries_created_at
+                ON eval_queries(created_at);
+            CREATE INDEX IF NOT EXISTS idx_eval_runs_created_at
+                ON eval_runs(created_at);
             CREATE INDEX IF NOT EXISTS idx_embedding_jobs_created_at
                 ON embedding_jobs(created_at);
             CREATE INDEX IF NOT EXISTS idx_embedding_jobs_status
@@ -601,6 +637,51 @@ class SQLiteBlobVectorStore:
             hits.append(self._row_hit(row, score, "semantic"))
         return sorted(hits, key=lambda hit: hit["score"], reverse=True)[:top_k]
 
+    def hybrid_search(
+        self,
+        *,
+        semantic_hits: list[dict[str, Any]],
+        query: str,
+        top_k: int,
+        alpha: float = 0.65,
+        beta: float = 0.30,
+    ) -> list[dict[str, Any]]:
+        keyword_hits = self.keyword_search(query=query, top_k=max(top_k, 20))
+        semantic_by_id = {str(hit["chunk_id"]): hit for hit in semantic_hits}
+        keyword_by_id = {str(hit["chunk_id"]): hit for hit in keyword_hits}
+        max_keyword = max(
+            (float(hit["score"]) for hit in keyword_hits),
+            default=0.0,
+        )
+        chunk_ids = set(semantic_by_id) | set(keyword_by_id)
+        hits: list[dict[str, Any]] = []
+        for chunk_id in chunk_ids:
+            semantic_hit = semantic_by_id.get(chunk_id)
+            keyword_hit = keyword_by_id.get(chunk_id)
+            base_hit = semantic_hit or keyword_hit
+            if base_hit is None:
+                continue
+            semantic_score = float(semantic_hit["score"]) if semantic_hit else 0.0
+            raw_keyword_score = float(keyword_hit["score"]) if keyword_hit else 0.0
+            keyword_score = raw_keyword_score / max_keyword if max_keyword else 0.0
+            score = (alpha * semantic_score) + (beta * keyword_score)
+            hits.append(
+                {
+                    **base_hit,
+                    "score": score,
+                    "semantic_score": semantic_score,
+                    "keyword_score": keyword_score,
+                    "keyword_raw_score": raw_keyword_score,
+                    "retrieval_mode": "hybrid",
+                    "embedding_id": (
+                        semantic_hit.get("embedding_id") if semantic_hit else None
+                    ),
+                    "dimension": semantic_hit.get("dimension") if semantic_hit else None,
+                    "model_id": semantic_hit.get("model_id") if semantic_hit else None,
+                }
+            )
+        return sorted(hits, key=lambda hit: hit["score"], reverse=True)[:top_k]
+
     def keyword_search(self, *, query: str, top_k: int) -> list[dict[str, Any]]:
         query_tokens = _tokens(query)
         rows = self._conn.execute(
@@ -630,6 +711,9 @@ class SQLiteBlobVectorStore:
                         "content": content,
                         "score": score,
                         "retrieval_mode": "keyword_fallback",
+                        "semantic_score": 0.0,
+                        "keyword_score": score,
+                        "keyword_raw_score": score,
                         "embedding_id": None,
                         "dimension": None,
                         "model_id": None,
@@ -642,25 +726,32 @@ class SQLiteBlobVectorStore:
         *,
         query: str,
         mode: str,
+        retriever_id: str,
         top_k: int,
         reranker_id: str,
         fallback_reason: str | None,
         caller: str,
+        debug: dict[str, Any] | None = None,
     ) -> None:
         self._conn.execute(
             """
             INSERT INTO retrieval_logs
-                (id, query, mode, top_k, reranker_id, fallback_reason, caller, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (
+                    id, query, mode, retriever_id, top_k, reranker_id,
+                    fallback_reason, caller, debug_json, created_at
+                )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 f"retrieval_{uuid.uuid4().hex}",
                 query,
                 mode,
+                retriever_id,
                 top_k,
                 reranker_id,
                 fallback_reason,
                 caller,
+                json.dumps(debug or {}, ensure_ascii=True, sort_keys=True),
                 utc_now(),
             ),
         )
@@ -670,7 +761,9 @@ class SQLiteBlobVectorStore:
         bounded_limit = max(1, min(int(limit), 200))
         rows = self._conn.execute(
             """
-            SELECT id, query, mode, top_k, reranker_id, fallback_reason, caller, created_at
+            SELECT
+                id, query, mode, retriever_id, top_k, reranker_id,
+                fallback_reason, caller, debug_json, created_at
             FROM retrieval_logs
             ORDER BY created_at DESC
             LIMIT ?
@@ -682,14 +775,145 @@ class SQLiteBlobVectorStore:
                 "retrieval_id": row["id"],
                 "query": row["query"],
                 "mode": row["mode"],
+                "retriever_id": row["retriever_id"] or row["mode"],
                 "top_k": int(row["top_k"]),
                 "reranker_id": row["reranker_id"],
                 "fallback_reason": row["fallback_reason"],
                 "caller": row["caller"],
+                "debug": self._metadata(row["debug_json"]),
                 "created_at": row["created_at"],
             }
             for row in rows
         ]
+
+    def create_eval_query(
+        self,
+        *,
+        query: str,
+        expected_chunk_ids: list[str],
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        eval_query_id = f"eval_query_{uuid.uuid4().hex}"
+        now = utc_now()
+        self._conn.execute(
+            """
+            INSERT INTO eval_queries (
+                id, query, expected_chunk_ids_json, tags_json, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                eval_query_id,
+                query,
+                json.dumps(expected_chunk_ids, ensure_ascii=True),
+                json.dumps(tags or [], ensure_ascii=True),
+                now,
+                now,
+            ),
+        )
+        self._conn.commit()
+        eval_query = self.get_eval_query(eval_query_id)
+        if eval_query is None:
+            raise RuntimeError(f"eval query was not created: {eval_query_id}")
+        return eval_query
+
+    def get_eval_query(self, eval_query_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT id, query, expected_chunk_ids_json, tags_json, created_at, updated_at
+            FROM eval_queries
+            WHERE id = ?
+            """,
+            (eval_query_id,),
+        ).fetchone()
+        return self._eval_query_row(row) if row is not None else None
+
+    def list_eval_queries(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        rows = self._conn.execute(
+            """
+            SELECT id, query, expected_chunk_ids_json, tags_json, created_at, updated_at
+            FROM eval_queries
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._eval_query_row(row) for row in rows]
+
+    def create_eval_run(
+        self,
+        *,
+        eval_query_id: str,
+        top_k: int,
+        retrieved_chunk_ids: list[str],
+        recall_at_k: float,
+        mrr: float,
+        ndcg: float,
+        vector_store: str,
+        embedding_model: str | None,
+        retriever: str,
+    ) -> dict[str, Any]:
+        run_id = f"eval_run_{uuid.uuid4().hex}"
+        now = utc_now()
+        self._conn.execute(
+            """
+            INSERT INTO eval_runs (
+                id, eval_query_id, top_k, retrieved_chunk_ids_json,
+                recall_at_k, mrr, ndcg, vector_store, embedding_model,
+                retriever, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                run_id,
+                eval_query_id,
+                int(top_k),
+                json.dumps(retrieved_chunk_ids, ensure_ascii=True),
+                recall_at_k,
+                mrr,
+                ndcg,
+                vector_store,
+                embedding_model,
+                retriever,
+                now,
+            ),
+        )
+        self._conn.commit()
+        run = self.get_eval_run(run_id)
+        if run is None:
+            raise RuntimeError(f"eval run was not created: {run_id}")
+        return run
+
+    def get_eval_run(self, run_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT
+                id, eval_query_id, top_k, retrieved_chunk_ids_json,
+                recall_at_k, mrr, ndcg, vector_store, embedding_model,
+                retriever, created_at
+            FROM eval_runs
+            WHERE id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+        return self._eval_run_row(row) if row is not None else None
+
+    def list_eval_runs(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 200))
+        rows = self._conn.execute(
+            """
+            SELECT
+                id, eval_query_id, top_k, retrieved_chunk_ids_json,
+                recall_at_k, mrr, ndcg, vector_store, embedding_model,
+                retriever, created_at
+            FROM eval_runs
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._eval_run_row(row) for row in rows]
 
     def select_chunks_for_reembedding(
         self,
@@ -1094,6 +1318,47 @@ class SQLiteBlobVectorStore:
             "finished_at": row["finished_at"],
         }
 
+    def _eval_query_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            expected_chunk_ids = json.loads(row["expected_chunk_ids_json"] or "[]")
+        except json.JSONDecodeError:
+            expected_chunk_ids = []
+        try:
+            tags = json.loads(row["tags_json"] or "[]")
+        except json.JSONDecodeError:
+            tags = []
+        return {
+            "eval_query_id": row["id"],
+            "query": row["query"],
+            "expected_chunk_ids": (
+                expected_chunk_ids if isinstance(expected_chunk_ids, list) else []
+            ),
+            "tags": tags if isinstance(tags, list) else [],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def _eval_run_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            retrieved_chunk_ids = json.loads(row["retrieved_chunk_ids_json"] or "[]")
+        except json.JSONDecodeError:
+            retrieved_chunk_ids = []
+        return {
+            "eval_run_id": row["id"],
+            "eval_query_id": row["eval_query_id"],
+            "top_k": int(row["top_k"]),
+            "retrieved_chunk_ids": (
+                retrieved_chunk_ids if isinstance(retrieved_chunk_ids, list) else []
+            ),
+            "recall_at_k": float(row["recall_at_k"] or 0.0),
+            "mrr": float(row["mrr"] or 0.0),
+            "ndcg": float(row["ndcg"] or 0.0),
+            "vector_store": row["vector_store"],
+            "embedding_model": row["embedding_model"],
+            "retriever": row["retriever"],
+            "created_at": row["created_at"],
+        }
+
     def _row_hit(
         self,
         row: sqlite3.Row,
@@ -1106,6 +1371,9 @@ class SQLiteBlobVectorStore:
             "content": row["content"],
             "score": score,
             "retrieval_mode": retrieval_mode,
+            "semantic_score": score if retrieval_mode == "semantic" else 0.0,
+            "keyword_score": 0.0,
+            "keyword_raw_score": 0.0,
             "embedding_id": row["embedding_id"],
             "dimension": row["dimension"],
             "model_id": row["model_id"],

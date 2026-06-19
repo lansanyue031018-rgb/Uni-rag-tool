@@ -205,6 +205,11 @@ DELETE /api/chunks/{chunk_id}
 POST  /api/chunks/{chunk_id}/re-embedding
 POST  /api/reindex/embedding
 GET   /api/reindex/jobs
+POST  /api/eval/seed
+GET   /api/eval/queries
+POST  /api/eval/run
+GET   /api/eval/runs
+GET   /api/eval/runs/{run_id}
 ```
 
 Configure the OpenAI-compatible embedding adapter with process environment
@@ -222,7 +227,7 @@ The minimal pipeline is:
 
 ```txt
 ingest -> raw_messages/documents/chunks -> daily markdown -> embed -> sqlite_blob_vectorstore
-search -> semantic_search -> fallback_keyword_only when needed -> passthrough_reranker -> response
+search -> semantic_search / fallback_keyword_only / hybrid_search -> passthrough_reranker -> response
 ```
 
 `POST /api/ingest/message` is the formal durable ingest path. It stores a raw
@@ -231,12 +236,18 @@ creates traceable document and chunk rows, and deduplicates by
 `source + content_hash` before creating a new chunk. `POST /api/ingest/demo`
 is kept for compatibility and delegates to the same service path.
 
-If embedding or vector search is unavailable, `/api/search/test` falls back to
-keyword retrieval and still passes results through `passthrough_reranker`.
+`POST /api/search/test` accepts `retriever_id` values `semantic_search`,
+`fallback_keyword_only`, and `hybrid_search`. Hybrid search combines semantic
+cosine score with normalized keyword score for a minimal measurable retrieval
+quality path. If embedding or vector search is unavailable, semantic and hybrid
+requests fall back to keyword retrieval and still pass results through
+`passthrough_reranker`.
+
 `GET /api/retrieval-logs` returns recent retrieval calls with `caller`, mode,
-top K, reranker, fallback reason, and timestamp. `/api/rag/health` also reports
-runtime module IDs and embedding index compatibility so the console can warn
-when the configured embedding model needs re-embedding.
+`retriever_id`, top K, reranker, fallback reason, and optional debug score
+details for WebUI calls. `/api/rag/health` also reports runtime module IDs and
+embedding index compatibility so the console can warn when the configured
+embedding model needs re-embedding.
 
 `POST /api/reindex/embedding` turns that warning into an executable local
 admin flow. It creates a lightweight `embedding_jobs` row and synchronously
@@ -253,11 +264,13 @@ Supported scopes are `stale`, `model_mismatch`, and `all`. `GET
 yet; the agent-facing MCP surface remains stable.
 
 The Vue console includes a RAG admin panel for local debugging: ingest text,
-run retrieval tests, inspect chunks, edit chunk content, soft-delete chunks,
-manually re-embed edited chunks, and start batch embedding index rebuild jobs.
-Editing a chunk marks its existing embeddings as `stale`; successful
-re-embedding restores the chunk to `embedded`. MCP tools stay limited to the
-agent-facing health, ingest, and search surface.
+run retrieval tests with selectable retrievers, inspect result scores, inspect
+chunks, edit chunk content, soft-delete chunks, manually re-embed edited
+chunks, start batch embedding index rebuild jobs, seed basic eval queries, and
+run Recall@K/MRR/nDCG checks. Editing a chunk marks its existing embeddings as
+`stale`; successful re-embedding restores the chunk to `embedded`. MCP tools
+stay limited to the agent-facing health, ingest, and search surface and do not
+return the WebUI-only debug score payload.
 
 The stdio MCP adapter is available with:
 

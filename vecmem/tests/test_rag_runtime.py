@@ -292,13 +292,76 @@ class RagRuntimeTests(unittest.TestCase):
         service = self.build_service()
         service.ingest_demo(texts=["alpha retrieval log memory"])
 
-        service.search(query="alpha", top_k=2, caller="webui_debug")
+        service.search(query="alpha", top_k=2, caller="webui_debug", debug=True)
         logs = service.list_retrieval_logs()
 
         self.assertEqual(1, logs["count"])
         self.assertEqual("webui_debug", logs["logs"][0]["caller"])
         self.assertEqual("semantic", logs["logs"][0]["mode"])
+        self.assertEqual("semantic_search", logs["logs"][0]["retriever_id"])
+        self.assertIn("scores", logs["logs"][0]["debug"])
         self.assertEqual("alpha", logs["logs"][0]["query"])
+
+    def test_hybrid_search_combines_semantic_and_keyword_scores(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(
+            texts=[
+                "alpha memory about SQLite vector storage",
+                "beta memory about frontend shell",
+            ]
+        )
+
+        result = service.search(
+            query="beta shell",
+            top_k=2,
+            caller="webui_debug",
+            retriever_id="hybrid_search",
+            debug=True,
+        )
+        logs = service.list_retrieval_logs()
+
+        self.assertTrue(result["ok"])
+        self.assertEqual("hybrid", result["mode"])
+        self.assertEqual("hybrid_search", result["retriever_id"])
+        self.assertIn("frontend shell", result["results"][0]["content"])
+        self.assertIn("semantic_score", result["results"][0])
+        self.assertIn("keyword_score", result["results"][0])
+        self.assertEqual("hybrid_search", logs["logs"][0]["retriever_id"])
+        self.assertIn("scores", logs["logs"][0]["debug"])
+
+    def test_agent_search_omits_webui_debug_scores(self) -> None:
+        service = self.build_service()
+        service.ingest_demo(texts=["alpha agent search memory"])
+
+        result = service.search(query="alpha", top_k=1)
+
+        self.assertTrue(result["ok"])
+        self.assertNotIn("debug", result)
+        self.assertNotIn("semantic_score", result["results"][0])
+
+    def test_eval_seed_and_run_records_recall_metrics(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_demo(texts=["alpha eval memory about sqlite"])
+        chunk_id = ingest["chunk_ids"][0]
+
+        seed = service.seed_eval_query(
+            query="alpha sqlite",
+            expected_chunk_ids=[chunk_id],
+            tags=["phase-06"],
+        )
+        run = service.run_eval(
+            eval_query_id=seed["eval_query"]["eval_query_id"],
+            retriever_id="hybrid_search",
+            top_k=1,
+        )
+
+        self.assertTrue(seed["ok"])
+        self.assertTrue(run["ok"])
+        self.assertEqual(1.0, run["run"]["recall_at_k"])
+        self.assertEqual(1.0, run["run"]["mrr"])
+        self.assertEqual("hybrid_search", run["run"]["retriever"])
+        self.assertEqual(1, service.list_eval_queries()["count"])
+        self.assertEqual(1, service.list_eval_runs()["count"])
 
     def test_chunk_edit_marks_embeddings_stale_and_reembed_restores_status(self) -> None:
         service = self.build_service()
@@ -400,11 +463,36 @@ class RagApiTests(unittest.TestCase):
                 )
                 search = client.post(
                     "/api/search/test",
-                    json={"query": "alpha", "top_k": 1},
+                    json={
+                        "query": "alpha",
+                        "top_k": 1,
+                        "retriever_id": "hybrid_search",
+                    },
                 )
                 retrieval_logs = client.get("/api/retrieval-logs")
                 chunks = client.get("/api/chunks")
                 chunk_id = ingest.json()["chunk_ids"][0]
+                eval_seed = client.post(
+                    "/api/eval/seed",
+                    json={
+                        "query": "alpha",
+                        "expected_chunk_ids": [chunk_id],
+                        "tags": ["api"],
+                    },
+                )
+                eval_queries = client.get("/api/eval/queries")
+                eval_run = client.post(
+                    "/api/eval/run",
+                    json={
+                        "eval_query_id": eval_seed.json()["eval_query"]["eval_query_id"],
+                        "retriever_id": "hybrid_search",
+                        "top_k": 1,
+                    },
+                )
+                eval_runs = client.get("/api/eval/runs")
+                eval_run_detail = client.get(
+                    f"/api/eval/runs/{eval_run.json()['run']['eval_run_id']}"
+                )
                 chunk = client.get(f"/api/chunks/{chunk_id}")
                 update = client.patch(
                     f"/api/chunks/{chunk_id}",
@@ -424,10 +512,24 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual(200, formal_ingest.status_code)
                 self.assertFalse(formal_ingest.json()["duplicate"])
                 self.assertEqual(200, search.status_code)
-                self.assertEqual("semantic", search.json()["mode"])
+                self.assertEqual("hybrid", search.json()["mode"])
                 self.assertEqual("webui_debug", search.json()["caller"])
+                self.assertEqual("hybrid_search", search.json()["retriever_id"])
                 self.assertEqual(200, retrieval_logs.status_code)
                 self.assertEqual("webui_debug", retrieval_logs.json()["logs"][0]["caller"])
+                self.assertEqual(
+                    "hybrid_search",
+                    retrieval_logs.json()["logs"][0]["retriever_id"],
+                )
+                self.assertEqual(200, eval_seed.status_code)
+                self.assertTrue(eval_seed.json()["ok"])
+                self.assertEqual(200, eval_queries.status_code)
+                self.assertEqual(1, eval_queries.json()["count"])
+                self.assertEqual(200, eval_run.status_code)
+                self.assertEqual(1.0, eval_run.json()["run"]["recall_at_k"])
+                self.assertEqual(200, eval_runs.status_code)
+                self.assertEqual(1, eval_runs.json()["count"])
+                self.assertEqual(200, eval_run_detail.status_code)
                 self.assertEqual(200, chunks.status_code)
                 self.assertEqual(3, chunks.json()["count"])
                 self.assertEqual(200, chunk.status_code)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,8 @@ from vecmem.retrieval.rerank import PassthroughReranker
 from vecmem.vectorstores.sqlite_blob import SQLiteBlobVectorStore, content_hash
 
 from .config import RagRuntimeConfig
+
+RETRIEVER_IDS = {"semantic_search", "fallback_keyword_only", "hybrid_search"}
 
 
 class Embedder(Protocol):
@@ -85,6 +88,7 @@ class RagService:
                     "semantic_search",
                     "keyword_search",
                     "fallback_keyword_only",
+                    "hybrid_search",
                 ],
                 "reranker_id": self.reranker.reranker_id,
             },
@@ -114,6 +118,7 @@ class RagService:
                         "semantic_search",
                         "keyword_search",
                         "fallback_keyword_only",
+                        "hybrid_search",
                     ],
                     "status": "ready",
                 },
@@ -550,6 +555,8 @@ class RagService:
         query: str,
         top_k: int = 5,
         caller: str = "mcp_agent",
+        retriever_id: str = "semantic_search",
+        debug: bool = False,
     ) -> dict[str, object]:
         clean_query = query.strip()
         if not clean_query:
@@ -559,50 +566,253 @@ class RagService:
                 "message": "query must be non-empty",
             }
         bounded_top_k = max(1, min(int(top_k), 20))
+        clean_retriever_id = retriever_id.strip() or "semantic_search"
+        if clean_retriever_id not in RETRIEVER_IDS:
+            return {
+                "ok": False,
+                "code": "INVALID_RETRIEVER",
+                "message": (
+                    "retriever_id must be one of: "
+                    "semantic_search, fallback_keyword_only, hybrid_search"
+                ),
+            }
         fallback_reason: str | None = None
-        mode = "semantic"
+        mode = clean_retriever_id.replace("_search", "")
         hits: list[dict[str, Any]] = []
 
-        if self.embedder is None:
-            fallback_reason = self.embedding_config_error or "embedding is not configured"
+        if clean_retriever_id == "fallback_keyword_only":
+            mode = "keyword"
+            hits = self.store.keyword_search(query=clean_query, top_k=bounded_top_k)
         else:
-            try:
-                query_vector = self.embedder.embed([clean_query])[0]
-                hits = self.store.vector_search(
-                    query_vector=query_vector.vector,
-                    model_id=query_vector.model_id,
+            semantic_hits: list[dict[str, Any]] = []
+            if self.embedder is None:
+                fallback_reason = (
+                    self.embedding_config_error or "embedding is not configured"
+                )
+            else:
+                try:
+                    query_vector = self.embedder.embed([clean_query])[0]
+                    semantic_hits = self.store.vector_search(
+                        query_vector=query_vector.vector,
+                        model_id=query_vector.model_id,
+                        top_k=max(bounded_top_k, 20),
+                    )
+                    if not semantic_hits:
+                        fallback_reason = "semantic search returned no hits"
+                except Exception as exc:
+                    fallback_reason = str(exc)
+
+            if fallback_reason is not None:
+                mode = "keyword_fallback"
+                hits = self.store.keyword_search(query=clean_query, top_k=bounded_top_k)
+            elif clean_retriever_id == "hybrid_search":
+                mode = "hybrid"
+                hits = self.store.hybrid_search(
+                    semantic_hits=semantic_hits,
+                    query=clean_query,
                     top_k=bounded_top_k,
                 )
-                if not hits:
-                    fallback_reason = "semantic search returned no hits"
-            except Exception as exc:
-                fallback_reason = str(exc)
-
-        if fallback_reason is not None:
-            mode = "keyword_fallback"
-            hits = self.store.keyword_search(query=clean_query, top_k=bounded_top_k)
+            else:
+                mode = "semantic"
+                hits = semantic_hits[:bounded_top_k]
 
         reranked = self.reranker.rerank(query=clean_query, hits=hits)
+        log_debug = self._retrieval_debug(reranked) if debug else {}
         self.store.log_retrieval(
             query=clean_query,
             mode=mode,
+            retriever_id=clean_retriever_id,
             top_k=bounded_top_k,
             reranker_id=self.reranker.reranker_id,
             fallback_reason=fallback_reason,
             caller=caller,
+            debug=log_debug,
         )
-        return {
+        response_results = reranked if debug else self._strip_debug_scores(reranked)
+        response: dict[str, object] = {
             "ok": True,
             "query": clean_query,
             "caller": caller,
             "mode": mode,
+            "retriever_id": clean_retriever_id,
             "fallback_reason": fallback_reason,
             "top_k": bounded_top_k,
             "reranker": {
                 "id": self.reranker.reranker_id,
                 "called": True,
             },
-            "results": reranked,
+            "results": response_results,
+        }
+        if debug:
+            response["debug"] = log_debug
+        return response
+
+    def _retrieval_debug(self, hits: list[dict[str, Any]]) -> dict[str, object]:
+        return {
+            "scores": [
+                {
+                    "chunk_id": hit.get("chunk_id"),
+                    "score": hit.get("score"),
+                    "semantic_score": hit.get("semantic_score"),
+                    "keyword_score": hit.get("keyword_score"),
+                }
+                for hit in hits[:10]
+            ],
+        }
+
+    def _strip_debug_scores(self, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        stripped: list[dict[str, Any]] = []
+        for hit in hits:
+            clean_hit = dict(hit)
+            clean_hit.pop("semantic_score", None)
+            clean_hit.pop("keyword_score", None)
+            clean_hit.pop("keyword_raw_score", None)
+            stripped.append(clean_hit)
+        return stripped
+
+    def seed_eval_query(
+        self,
+        *,
+        query: str,
+        expected_chunk_ids: list[str],
+        tags: list[str] | None = None,
+    ) -> dict[str, object]:
+        clean_query = query.strip()
+        clean_expected = [chunk_id.strip() for chunk_id in expected_chunk_ids if chunk_id.strip()]
+        clean_tags = [tag.strip() for tag in tags or [] if tag.strip()]
+        if not clean_query:
+            return {
+                "ok": False,
+                "code": "EMPTY_EVAL_QUERY",
+                "message": "query must be non-empty",
+            }
+        if not clean_expected:
+            return {
+                "ok": False,
+                "code": "EMPTY_EXPECTED_CHUNKS",
+                "message": "expected_chunk_ids must contain at least one chunk id",
+            }
+        eval_query = self.store.create_eval_query(
+            query=clean_query,
+            expected_chunk_ids=clean_expected,
+            tags=clean_tags,
+        )
+        return {
+            "ok": True,
+            "eval_query": eval_query,
+        }
+
+    def list_eval_queries(self, *, limit: int = 50) -> dict[str, object]:
+        queries = self.store.list_eval_queries(limit=limit)
+        return {
+            "ok": True,
+            "queries": queries,
+            "count": len(queries),
+        }
+
+    def run_eval(
+        self,
+        *,
+        eval_query_id: str,
+        retriever_id: str = "semantic_search",
+        top_k: int = 5,
+    ) -> dict[str, object]:
+        eval_query = self.store.get_eval_query(eval_query_id)
+        if eval_query is None:
+            return {
+                "ok": False,
+                "code": "EVAL_QUERY_NOT_FOUND",
+                "message": f"eval query not found: {eval_query_id}",
+            }
+        search = self.search(
+            query=str(eval_query["query"]),
+            top_k=top_k,
+            caller="webui_eval",
+            retriever_id=retriever_id,
+            debug=True,
+        )
+        if not search.get("ok"):
+            return search
+        results = search.get("results")
+        retrieved_chunk_ids = [
+            str(result["chunk_id"])
+            for result in results
+            if isinstance(result, dict) and result.get("chunk_id")
+        ]
+        expected_chunk_ids = [
+            str(chunk_id) for chunk_id in eval_query.get("expected_chunk_ids", [])
+        ]
+        metrics = self._ranking_metrics(
+            expected_chunk_ids=expected_chunk_ids,
+            retrieved_chunk_ids=retrieved_chunk_ids,
+        )
+        embedding_model = getattr(self.embedder, "model", None)
+        run = self.store.create_eval_run(
+            eval_query_id=str(eval_query["eval_query_id"]),
+            top_k=int(search["top_k"]),
+            retrieved_chunk_ids=retrieved_chunk_ids,
+            recall_at_k=metrics["recall_at_k"],
+            mrr=metrics["mrr"],
+            ndcg=metrics["ndcg"],
+            vector_store=self.store.vector_store_id,
+            embedding_model=embedding_model,
+            retriever=str(search["retriever_id"]),
+        )
+        return {
+            "ok": True,
+            "eval_query": eval_query,
+            "run": run,
+            "search": search,
+        }
+
+    def get_eval_run(self, *, run_id: str) -> dict[str, object]:
+        run = self.store.get_eval_run(run_id)
+        if run is None:
+            return {
+                "ok": False,
+                "code": "EVAL_RUN_NOT_FOUND",
+                "message": f"eval run not found: {run_id}",
+            }
+        return {
+            "ok": True,
+            "run": run,
+        }
+
+    def list_eval_runs(self, *, limit: int = 50) -> dict[str, object]:
+        runs = self.store.list_eval_runs(limit=limit)
+        return {
+            "ok": True,
+            "runs": runs,
+            "count": len(runs),
+        }
+
+    def _ranking_metrics(
+        self,
+        *,
+        expected_chunk_ids: list[str],
+        retrieved_chunk_ids: list[str],
+    ) -> dict[str, float]:
+        expected = set(expected_chunk_ids)
+        if not expected:
+            return {"recall_at_k": 0.0, "mrr": 0.0, "ndcg": 0.0}
+        hits = [chunk_id for chunk_id in retrieved_chunk_ids if chunk_id in expected]
+        recall_at_k = len(set(hits)) / len(expected)
+        mrr = 0.0
+        for index, chunk_id in enumerate(retrieved_chunk_ids, start=1):
+            if chunk_id in expected:
+                mrr = 1.0 / index
+                break
+        dcg = 0.0
+        for index, chunk_id in enumerate(retrieved_chunk_ids, start=1):
+            if chunk_id in expected:
+                dcg += 1.0 / math.log2(index + 1)
+        ideal_hits = min(len(expected), len(retrieved_chunk_ids))
+        idcg = sum(1.0 / math.log2(index + 1) for index in range(1, ideal_hits + 1))
+        ndcg = dcg / idcg if idcg else 0.0
+        return {
+            "recall_at_k": recall_at_k,
+            "mrr": mrr,
+            "ndcg": ndcg,
         }
 
     def list_retrieval_logs(self, *, limit: int = 50) -> dict[str, object]:

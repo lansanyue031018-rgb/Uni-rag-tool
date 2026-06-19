@@ -67,6 +67,10 @@ export interface RagHealth {
 }
 
 export type ReindexScope = "model_mismatch" | "stale" | "all";
+export type RetrieverId =
+  | "semantic_search"
+  | "fallback_keyword_only"
+  | "hybrid_search";
 
 export interface ReindexJob {
   job_id: string;
@@ -171,6 +175,9 @@ export interface RagSearchResult {
   document_id: string;
   content: string;
   score: number;
+  semantic_score?: number;
+  keyword_score?: number;
+  keyword_raw_score?: number;
   retrieval_mode: string;
   reranker_id: string;
   rerank_score: number;
@@ -184,6 +191,7 @@ export interface RagSearchResponse {
   query: string;
   caller?: string;
   mode: string;
+  retriever_id: RetrieverId;
   fallback_reason: string | null;
   top_k: number;
   reranker: {
@@ -191,6 +199,7 @@ export interface RagSearchResponse {
     called: boolean;
   };
   results: RagSearchResult[];
+  debug?: Record<string, unknown>;
   code?: string;
   message?: string;
 }
@@ -199,15 +208,68 @@ export interface RetrievalLog {
   retrieval_id: string;
   query: string;
   mode: string;
+  retriever_id: RetrieverId | string;
   top_k: number;
   reranker_id: string;
   fallback_reason: string | null;
   caller: string;
+  debug: Record<string, unknown>;
   created_at: string;
 }
 
 export interface RetrievalLogsResponse {
   ok: boolean;
   logs: RetrievalLog[];
+  count: number;
+}
+
+export interface EvalQuery {
+  eval_query_id: string;
+  query: string;
+  expected_chunk_ids: string[];
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvalRun {
+  eval_run_id: string;
+  eval_query_id: string;
+  top_k: number;
+  retrieved_chunk_ids: string[];
+  recall_at_k: number;
+  mrr: number;
+  ndcg: number;
+  vector_store: string;
+  embedding_model: string | null;
+  retriever: string;
+  created_at: string;
+}
+
+export interface EvalSeedResponse {
+  ok: boolean;
+  eval_query?: EvalQuery;
+  code?: string;
+  message?: string;
+}
+
+export interface EvalQueriesResponse {
+  ok: boolean;
+  queries: EvalQuery[];
+  count: number;
+}
+
+export interface EvalRunResponse {
+  ok: boolean;
+  eval_query?: EvalQuery;
+  run?: EvalRun;
+  search?: RagSearchResponse;
+  code?: string;
+  message?: string;
+}
+
+export interface EvalRunsResponse {
+  ok: boolean;
+  runs: EvalRun[];
   count: number;
 }

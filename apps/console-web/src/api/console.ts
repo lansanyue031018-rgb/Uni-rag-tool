@@ -1,4 +1,8 @@
 import type {
+  EvalQueriesResponse,
+  EvalRunResponse,
+  EvalRunsResponse,
+  EvalSeedResponse,
   ModulesResponse,
   RagChunkResponse,
   RagChunksResponse,
@@ -10,6 +14,7 @@ import type {
   ReindexScope,
   RegistryHealth,
   RetrievalLogsResponse,
+  RetrieverId,
 } from "./types";
 
 function endpoint(baseUrl: string, path: string): string {
@@ -84,10 +89,14 @@ export function searchRag(
   baseUrl: string,
   query: string,
   topK: number,
+  retrieverId: RetrieverId = "semantic_search",
+  debug = true,
 ): Promise<RagSearchResponse> {
   return sendJson<RagSearchResponse>(endpoint(baseUrl, "/api/search/test"), "POST", {
     query,
     top_k: topK,
+    retriever_id: retrieverId,
+    debug,
   });
 }
 
@@ -165,5 +174,49 @@ export function fetchReindexJobs(
 ): Promise<ReindexJobsResponse> {
   return requestJson<ReindexJobsResponse>(
     endpoint(baseUrl, `/api/reindex/jobs?limit=${limit}`),
+  );
+}
+
+export function seedEvalQuery(
+  baseUrl: string,
+  query: string,
+  expectedChunkIds: string[],
+  tags: string[] = [],
+): Promise<EvalSeedResponse> {
+  return sendJson<EvalSeedResponse>(endpoint(baseUrl, "/api/eval/seed"), "POST", {
+    query,
+    expected_chunk_ids: expectedChunkIds,
+    tags,
+  });
+}
+
+export function fetchEvalQueries(
+  baseUrl: string,
+  limit = 20,
+): Promise<EvalQueriesResponse> {
+  return requestJson<EvalQueriesResponse>(
+    endpoint(baseUrl, `/api/eval/queries?limit=${limit}`),
+  );
+}
+
+export function runEval(
+  baseUrl: string,
+  evalQueryId: string,
+  retrieverId: RetrieverId,
+  topK: number,
+): Promise<EvalRunResponse> {
+  return sendJson<EvalRunResponse>(endpoint(baseUrl, "/api/eval/run"), "POST", {
+    eval_query_id: evalQueryId,
+    retriever_id: retrieverId,
+    top_k: topK,
+  });
+}
+
+export function fetchEvalRuns(
+  baseUrl: string,
+  limit = 20,
+): Promise<EvalRunsResponse> {
+  return requestJson<EvalRunsResponse>(
+    endpoint(baseUrl, `/api/eval/runs?limit=${limit}`),
   );
 }
