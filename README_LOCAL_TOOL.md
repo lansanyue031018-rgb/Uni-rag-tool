@@ -1,5 +1,29 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 06 retrieval quality / eval update
+
+The local console now has a minimal retrieval-quality loop:
+
+- `/api/search/test` supports `retriever_id`: `semantic_search`,
+  `fallback_keyword_only`, and `hybrid_search`
+- `hybrid_search` combines semantic vector score with normalized keyword score
+- `GET /api/retrieval-logs` includes `retriever_id` and WebUI debug score data
+- the Vue RAG panel can switch retrieval strategies and display result scores
+- `POST /api/eval/seed` stores a query plus expected chunk ids
+- `POST /api/eval/run` runs Recall@K, MRR, and nDCG for a selected retriever
+- MCP remains unchanged: `rag_health`, `rag_ingest_message`, and `rag_search`
+  use the stable agent-facing path without WebUI debug payloads
+
+Quick REST example:
+
+```powershell
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/search/test `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"query":"UniRAG admin","top_k":5,"retriever_id":"hybrid_search","debug":true}'
+```
+
 ## Phase 05 reindex update
 
 The local console can now turn the Phase 04 `requires_reembedding` warning into

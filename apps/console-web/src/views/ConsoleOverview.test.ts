@@ -46,7 +46,12 @@ const ragHealthPayload = {
   status: "ok",
   pipeline: {
     steps: ["retrieve", "rerank", "response"],
-    retrieval: ["semantic_search", "keyword_search", "fallback_keyword_only"],
+    retrieval: [
+      "semantic_search",
+      "keyword_search",
+      "fallback_keyword_only",
+      "hybrid_search",
+    ],
     reranker_id: "passthrough_reranker",
   },
   embedding: {
@@ -83,7 +88,12 @@ const ragHealthPayload = {
     retrieval: {
       active: "semantic_search",
       fallback: "fallback_keyword_only",
-      available: ["semantic_search", "keyword_search", "fallback_keyword_only"],
+      available: [
+        "semantic_search",
+        "keyword_search",
+        "fallback_keyword_only",
+        "hybrid_search",
+      ],
       status: "ready",
     },
     rerank: {
@@ -147,10 +157,12 @@ const retrievalLogsPayload = {
       retrieval_id: "retrieval_1",
       query: "alpha",
       mode: "semantic",
+      retriever_id: "semantic_search",
       top_k: 3,
       reranker_id: "passthrough_reranker",
       fallback_reason: null,
       caller: "webui_debug",
+      debug: {},
       created_at: "2026-06-18T00:00:00Z",
     },
   ],
@@ -236,6 +248,7 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("openai_compatible_embedding");
     expect(wrapper.text()).toContain("webui_debug");
     expect(wrapper.text()).toContain("Rebuild embedding index");
+    expect(wrapper.text()).toContain("Eval seed");
     expect(wrapper.text()).toContain("1 / 1 embedded");
   });
 

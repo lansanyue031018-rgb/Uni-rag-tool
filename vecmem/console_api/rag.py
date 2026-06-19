@@ -27,6 +27,12 @@ class MessageIngestBody(BaseModel):
 class SearchTestBody(BaseModel):
     query: str
     top_k: int = 5
+    retriever_id: Literal[
+        "semantic_search",
+        "fallback_keyword_only",
+        "hybrid_search",
+    ] = "semantic_search"
+    debug: bool = True
 
 
 class ChunkUpdateBody(BaseModel):
@@ -36,6 +42,22 @@ class ChunkUpdateBody(BaseModel):
 class ReindexEmbeddingBody(BaseModel):
     scope: Literal["model_mismatch", "stale", "all"] = "stale"
     limit: int | None = Field(default=None, ge=1, le=500)
+
+
+class EvalSeedBody(BaseModel):
+    query: str
+    expected_chunk_ids: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class EvalRunBody(BaseModel):
+    eval_query_id: str
+    retriever_id: Literal[
+        "semantic_search",
+        "fallback_keyword_only",
+        "hybrid_search",
+    ] = "hybrid_search"
+    top_k: int = Field(default=5, ge=1, le=20)
 
 
 @lru_cache(maxsize=1)
@@ -83,6 +105,8 @@ def create_rag_router(
             query=body.query,
             top_k=body.top_k,
             caller="webui_debug",
+            retriever_id=body.retriever_id,
+            debug=body.debug,
         )
 
     @router.get("/retrieval-logs")
@@ -119,5 +143,33 @@ def create_rag_router(
     @router.get("/reindex/jobs")
     async def reindex_jobs(limit: int = 20) -> dict[str, object]:
         return service_factory().list_reindex_jobs(limit=limit)
+
+    @router.post("/eval/seed")
+    async def eval_seed(body: EvalSeedBody) -> dict[str, object]:
+        return service_factory().seed_eval_query(
+            query=body.query,
+            expected_chunk_ids=body.expected_chunk_ids,
+            tags=body.tags,
+        )
+
+    @router.get("/eval/queries")
+    async def eval_queries(limit: int = 50) -> dict[str, object]:
+        return service_factory().list_eval_queries(limit=limit)
+
+    @router.post("/eval/run")
+    async def eval_run(body: EvalRunBody) -> dict[str, object]:
+        return service_factory().run_eval(
+            eval_query_id=body.eval_query_id,
+            retriever_id=body.retriever_id,
+            top_k=body.top_k,
+        )
+
+    @router.get("/eval/runs")
+    async def eval_runs(limit: int = 50) -> dict[str, object]:
+        return service_factory().list_eval_runs(limit=limit)
+
+    @router.get("/eval/runs/{run_id}")
+    async def eval_run_detail(run_id: str) -> dict[str, object]:
+        return service_factory().get_eval_run(run_id=run_id)
 
     return router

@@ -6,28 +6,40 @@ import {
   deleteChunk,
   fetchChunk,
   fetchChunks,
+  fetchEvalQueries,
+  fetchEvalRuns,
   fetchRagHealth,
   fetchReindexJobs,
   fetchRetrievalLogs,
   ingestMessage,
   reembedChunk,
   reindexEmbeddings,
+  runEval,
   searchRag,
+  seedEvalQuery,
   updateChunk,
 } from "../api/console";
-import type { RagSearchResponse, ReindexScope } from "../api/types";
+import type {
+  EvalRunResponse,
+  RagSearchResponse,
+  ReindexScope,
+  RetrieverId,
+} from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 
 const ingestText = ref("UniRAG local RAG admin test memory");
 const searchQuery = ref("UniRAG admin");
 const topK = ref(5);
+const selectedRetriever = ref<RetrieverId>("hybrid_search");
 const selectedChunkId = ref("");
 const editContent = ref("");
 const reindexScope = ref<ReindexScope>("stale");
+const selectedEvalQueryId = ref("");
 const actionMessage = ref("");
 const actionError = ref("");
 const isWorking = ref(false);
 const lastSearch = ref<RagSearchResponse | null>(null);
+const lastEval = ref<EvalRunResponse | null>(null);
 
 const ragHealthQuery = useQuery({
   queryKey: ["rag-health", runtimeConfig.apiBaseUrl],
@@ -50,6 +62,16 @@ const reindexJobsQuery = useQuery({
   queryKey: ["reindex-jobs", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchReindexJobs(runtimeConfig.apiBaseUrl),
   refetchInterval: 15_000,
+});
+
+const evalQueriesQuery = useQuery({
+  queryKey: ["eval-queries", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchEvalQueries(runtimeConfig.apiBaseUrl),
+});
+
+const evalRunsQuery = useQuery({
+  queryKey: ["eval-runs", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchEvalRuns(runtimeConfig.apiBaseUrl),
 });
 
 const selectedChunkQuery = useQuery({
@@ -99,6 +121,11 @@ async function refreshReindexJobs(): Promise<void> {
   await ragHealthQuery.refetch();
 }
 
+async function refreshEval(): Promise<void> {
+  await evalQueriesQuery.refetch();
+  await evalRunsQuery.refetch();
+}
+
 async function ingest(): Promise<void> {
   const text = ingestText.value.trim();
   if (!text) {
@@ -133,12 +160,78 @@ async function search(): Promise<void> {
   }
   isWorking.value = true;
   try {
-    const result = await searchRag(runtimeConfig.apiBaseUrl, query, topK.value);
+    const result = await searchRag(
+      runtimeConfig.apiBaseUrl,
+      query,
+      topK.value,
+      selectedRetriever.value,
+      true,
+    );
     if (!result.ok) {
       throw new Error(result.message ?? "Search failed.");
     }
     lastSearch.value = result;
     setMessage(`Search completed with ${result.mode}.`);
+    await retrievalLogsQuery.refetch();
+  } catch (error) {
+    setError(error);
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+async function seedEval(): Promise<void> {
+  const query = searchQuery.value.trim();
+  if (!query) {
+    setError("Search query is required before seeding eval.");
+    return;
+  }
+  if (!selectedChunkId.value) {
+    setError("Select the expected chunk before seeding eval.");
+    return;
+  }
+  isWorking.value = true;
+  try {
+    const result = await seedEvalQuery(
+      runtimeConfig.apiBaseUrl,
+      query,
+      [selectedChunkId.value],
+      [selectedRetriever.value],
+    );
+    if (!result.ok || !result.eval_query) {
+      throw new Error(result.message ?? "Eval seed failed.");
+    }
+    selectedEvalQueryId.value = result.eval_query.eval_query_id;
+    setMessage("Eval seed created.");
+    await refreshEval();
+  } catch (error) {
+    setError(error);
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+async function runSelectedEval(): Promise<void> {
+  if (!selectedEvalQueryId.value) {
+    setError("Select or create an eval query first.");
+    return;
+  }
+  isWorking.value = true;
+  try {
+    const result = await runEval(
+      runtimeConfig.apiBaseUrl,
+      selectedEvalQueryId.value,
+      selectedRetriever.value,
+      topK.value,
+    );
+    if (!result.ok || !result.run) {
+      throw new Error(result.message ?? "Eval run failed.");
+    }
+    lastEval.value = result;
+    setMessage(
+      `Eval completed: Recall@K ${result.run.recall_at_k.toFixed(2)}, MRR ${result.run.mrr.toFixed(2)}.`,
+    );
+    await refreshEval();
     await retrievalLogsQuery.refetch();
   } catch (error) {
     setError(error);
@@ -317,6 +410,14 @@ async function deleteSelectedChunk(): Promise<void> {
         <h3>Search test</h3>
         <input v-model="searchQuery" aria-label="Search query" />
         <label>
+          Retriever
+          <select v-model="selectedRetriever" aria-label="Retriever strategy">
+            <option value="hybrid_search">Hybrid search</option>
+            <option value="semantic_search">Semantic search</option>
+            <option value="fallback_keyword_only">Keyword fallback only</option>
+          </select>
+        </label>
+        <label>
           Top K
           <input v-model.number="topK" type="number" min="1" max="20" />
         </label>
@@ -324,7 +425,7 @@ async function deleteSelectedChunk(): Promise<void> {
           Run retrieval
         </button>
         <div v-if="lastSearch" class="search-result-box">
-          <strong>{{ lastSearch.mode }}</strong>
+          <strong>{{ lastSearch.retriever_id }} / {{ lastSearch.mode }}</strong>
           <span>reranker: {{ lastSearch.reranker.id }}</span>
           <span v-if="lastSearch.fallback_reason">fallback: {{ lastSearch.fallback_reason }}</span>
           <ol>
@@ -332,8 +433,63 @@ async function deleteSelectedChunk(): Promise<void> {
               <button type="button" @click="selectChunk(result.chunk_id)">
                 {{ result.content }}
               </button>
+              <small>
+                score {{ result.score.toFixed(3) }}
+                <template v-if="result.semantic_score !== undefined">
+                  / semantic {{ result.semantic_score.toFixed(3) }}
+                </template>
+                <template v-if="result.keyword_score !== undefined">
+                  / keyword {{ result.keyword_score.toFixed(3) }}
+                </template>
+              </small>
             </li>
           </ol>
+        </div>
+      </article>
+
+      <article class="rag-tool-card">
+        <h3>Eval seed</h3>
+        <p class="chunk-meta">
+          Seed uses the current search query and selected chunk as expected result.
+        </p>
+        <label>
+          Eval query
+          <select v-model="selectedEvalQueryId" aria-label="Eval query">
+            <option value="">Select eval query</option>
+            <option
+              v-for="query in evalQueriesQuery.data.value?.queries ?? []"
+              :key="query.eval_query_id"
+              :value="query.eval_query_id"
+            >
+              {{ query.query }}
+            </option>
+          </select>
+        </label>
+        <button type="button" :disabled="isWorking || !selectedChunkId" @click="seedEval">
+          Seed from selected chunk
+        </button>
+        <button type="button" :disabled="isWorking || !selectedEvalQueryId" @click="runSelectedEval">
+          Run Recall@K
+        </button>
+        <button type="button" :disabled="evalRunsQuery.isFetching.value" @click="refreshEval">
+          Refresh eval
+        </button>
+        <div v-if="lastEval?.run" class="search-result-box">
+          <strong>{{ lastEval.run.retriever }}</strong>
+          <span>Recall@K {{ lastEval.run.recall_at_k.toFixed(2) }}</span>
+          <span>MRR {{ lastEval.run.mrr.toFixed(2) }}</span>
+          <span>nDCG {{ lastEval.run.ndcg.toFixed(2) }}</span>
+        </div>
+        <div class="chunk-list">
+          <button
+            v-for="run in evalRunsQuery.data.value?.runs ?? []"
+            :key="run.eval_run_id"
+            type="button"
+          >
+            <span>{{ run.retriever }}</span>
+            <strong>Recall@K {{ run.recall_at_k.toFixed(2) }}</strong>
+            <small>MRR {{ run.mrr.toFixed(2) }} / nDCG {{ run.ndcg.toFixed(2) }}</small>
+          </button>
         </div>
       </article>
 

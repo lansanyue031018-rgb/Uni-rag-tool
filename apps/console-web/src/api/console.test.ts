@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteChunk,
+  fetchEvalQueries,
+  fetchEvalRuns,
   fetchChunk,
   fetchChunks,
   fetchConsoleHealth,
@@ -13,7 +15,9 @@ import {
   ingestMessage,
   reembedChunk,
   reindexEmbeddings,
+  runEval,
   searchRag,
+  seedEvalQuery,
   updateChunk,
 } from "./console";
 
@@ -98,6 +102,15 @@ describe("Console API", () => {
     await reembedChunk("http://127.0.0.1:8765", "chunk_1");
     await reindexEmbeddings("http://127.0.0.1:8765", "stale");
     await fetchReindexJobs("http://127.0.0.1:8765");
+    await seedEvalQuery("http://127.0.0.1:8765", "alpha", ["chunk_1"], ["smoke"]);
+    await fetchEvalQueries("http://127.0.0.1:8765");
+    await runEval(
+      "http://127.0.0.1:8765",
+      "eval_query_1",
+      "hybrid_search",
+      3,
+    );
+    await fetchEvalRuns("http://127.0.0.1:8765");
     await deleteChunk("http://127.0.0.1:8765", "chunk_1");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -123,7 +136,12 @@ describe("Console API", () => {
       "http://127.0.0.1:8765/api/search/test",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ query: "alpha", top_k: 3 }),
+        body: JSON.stringify({
+          query: "alpha",
+          top_k: 3,
+          retriever_id: "semantic_search",
+          debug: true,
+        }),
       }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -169,6 +187,40 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       11,
+      "http://127.0.0.1:8765/api/eval/seed",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          query: "alpha",
+          expected_chunk_ids: ["chunk_1"],
+          tags: ["smoke"],
+        }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      12,
+      "http://127.0.0.1:8765/api/eval/queries?limit=20",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      13,
+      "http://127.0.0.1:8765/api/eval/run",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          eval_query_id: "eval_query_1",
+          retriever_id: "hybrid_search",
+          top_k: 3,
+        }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      14,
+      "http://127.0.0.1:8765/api/eval/runs?limit=20",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      15,
       "http://127.0.0.1:8765/api/chunks/chunk_1",
       expect.objectContaining({ method: "DELETE" }),
     );

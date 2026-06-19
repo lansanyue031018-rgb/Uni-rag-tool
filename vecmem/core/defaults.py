@@ -107,19 +107,26 @@ def build_default_registry() -> ModuleRegistry:
             "Observable no-op reranker for retrieve -> rerank -> response.",
             ["rerank", "passthrough"],
         ),
-        _placeholder(
+        _implemented(
             "hybrid_search",
             "Hybrid Search",
             "retrieval",
             "Combined semantic and keyword retrieval strategy.",
             ["semantic", "keyword", "bm25"],
         ),
-        _placeholder(
-            "ranking_metrics",
-            "Ranking Metrics",
+        _implemented(
+            "basic_metric_eval",
+            "Basic Metric Eval",
             "evaluation",
             "Recall@K, MRR and nDCG evaluation module.",
             ["recall_at_k", "mrr", "ndcg"],
+        ),
+        _placeholder(
+            "coming_soon_llm_judge_eval",
+            "LLM Judge Eval",
+            "evaluation",
+            "LLM-based retrieval quality evaluation.",
+            ["llm_judge"],
         ),
         _placeholder(
             "list_chunk_view",
