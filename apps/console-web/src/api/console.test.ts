@@ -13,6 +13,8 @@ import {
   fetchRagHealth,
   fetchReindexJobs,
   fetchRetrievalLogs,
+  fetchVisualizationChunks,
+  fetchVisualizationGraph,
   ingestDemoText,
   ingestMessage,
   reembedChunk,
@@ -80,6 +82,8 @@ describe("Console API", () => {
 
     await fetchInterfaceConnectors("http://127.0.0.1:8765");
     await fetchInterfaceCapabilities("http://127.0.0.1:8765");
+    await fetchVisualizationChunks("http://127.0.0.1:8765");
+    await fetchVisualizationGraph("http://127.0.0.1:8765");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -89,6 +93,16 @@ describe("Console API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "http://127.0.0.1:8765/api/interface/capabilities",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "http://127.0.0.1:8765/api/visualization/chunks?limit=20",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      4,
+      "http://127.0.0.1:8765/api/visualization/graph?limit=20",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });

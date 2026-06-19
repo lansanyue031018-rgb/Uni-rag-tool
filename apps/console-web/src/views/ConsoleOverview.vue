@@ -8,8 +8,15 @@ import {
   fetchInterfaceCapabilities,
   fetchInterfaceConnectors,
   fetchModules,
+  fetchVisualizationChunks,
+  fetchVisualizationGraph,
 } from "../api/console";
-import type { InterfaceConnector, ModuleInfo, ModuleStatus } from "../api/types";
+import type {
+  InterfaceConnector,
+  ModuleInfo,
+  ModuleStatus,
+  VisualizationChunkItem,
+} from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 import { useConsoleStore } from "../stores/console";
 import { hasConsoleConnectionError } from "./console-state";
@@ -36,6 +43,16 @@ const interfaceConnectorsQuery = useQuery({
 const interfaceCapabilitiesQuery = useQuery({
   queryKey: ["interface-capabilities", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchInterfaceCapabilities(runtimeConfig.apiBaseUrl),
+});
+
+const visualizationChunksQuery = useQuery({
+  queryKey: ["visualization-chunks", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchVisualizationChunks(runtimeConfig.apiBaseUrl),
+});
+
+const visualizationGraphQuery = useQuery({
+  queryKey: ["visualization-graph", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchVisualizationGraph(runtimeConfig.apiBaseUrl),
 });
 
 const categoryLabels: Record<string, string> = {
@@ -108,11 +125,17 @@ function connectorInitial(connector: InterfaceConnector): string {
   return connector.name.trim().charAt(0).toUpperCase() || "C";
 }
 
+function lineageLabel(item: VisualizationChunkItem): string {
+  return item.lineage.length > 0 ? item.lineage.join(" -> ") : item.chunk_id;
+}
+
 function retryAll(): void {
   void healthQuery.refetch();
   void modulesQuery.refetch();
   void interfaceConnectorsQuery.refetch();
   void interfaceCapabilitiesQuery.refetch();
+  void visualizationChunksQuery.refetch();
+  void visualizationGraphQuery.refetch();
 }
 </script>
 
@@ -295,6 +318,74 @@ function retryAll(): void {
                 </span>
               </div>
             </article>
+          </div>
+        </section>
+
+        <section class="memory-map-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">VISUALIZATION ENGINE</span>
+              <h2>Memory Map</h2>
+            </div>
+            <span class="module-summary">
+              {{ visualizationChunksQuery.data.value?.count ?? 0 }} chunks /
+              {{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }} nodes
+            </span>
+          </div>
+
+          <div class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>Chunk status</span>
+              <strong>{{ visualizationChunksQuery.data.value?.view_id ?? "list_chunk_view" }}</strong>
+              <p>{{ visualizationChunksQuery.data.value?.message ?? "Loading memory list view" }}</p>
+              <div class="capability-list">
+                <span
+                  v-for="item in (visualizationChunksQuery.data.value?.items ?? []).slice(0, 6)"
+                  :key="item.chunk_id"
+                >
+                  {{ item.status }} / {{ item.embedding_status.embedded_count }} embedded /
+                  {{ item.embedding_status.stale_count }} stale
+                </span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>Lineage graph</span>
+              <strong>{{ visualizationGraphQuery.data.value?.view_id ?? "graph_knowledge_view" }}</strong>
+              <p>{{ visualizationGraphQuery.data.value?.message ?? "Loading minimal graph view" }}</p>
+              <div class="connector-meta">
+                <span>nodes: {{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }}</span>
+                <span>edges: {{ visualizationGraphQuery.data.value?.count.edges ?? 0 }}</span>
+                <span>status: {{ visualizationGraphQuery.data.value?.status ?? "loading" }}</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="memory-lineage-list">
+            <article
+              v-for="item in (visualizationChunksQuery.data.value?.items ?? []).slice(0, 5)"
+              :key="item.chunk_id"
+              class="memory-lineage-card"
+            >
+              <div>
+                <span class="module-category">{{ item.raw_message.source ?? "unknown_source" }}</span>
+                <h3>{{ item.content_preview }}</h3>
+                <code>{{ lineageLabel(item) }}</code>
+              </div>
+              <div class="connector-meta">
+                <span>raw: {{ item.raw_message_id ?? "none" }}</span>
+                <span>doc: {{ item.document_id }}</span>
+                <span>chunk: {{ item.chunk_id }}</span>
+                <span>embeddings: {{ item.embedding_status.embedding_count }}</span>
+              </div>
+            </article>
+            <p
+              v-if="(visualizationChunksQuery.data.value?.items ?? []).length === 0"
+              class="empty-state"
+            >
+              No chunks yet. Ingest a message in the RAG admin panel to populate
+              the memory map.
+            </p>
           </div>
         </section>
 

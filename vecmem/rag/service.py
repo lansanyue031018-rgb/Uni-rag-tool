@@ -823,6 +823,130 @@ class RagService:
             "count": len(logs),
         }
 
+    def visualization_chunks(self, *, limit: int = 50) -> dict[str, object]:
+        items = self.store.list_visualization_chunks(limit=limit)
+        return {
+            "ok": True,
+            "type": "list",
+            "view_id": "list_chunk_view",
+            "items": items,
+            "count": len(items),
+            "message": "read-only chunk, document, raw message, and embedding status view",
+        }
+
+    def visualization_graph(self, *, limit: int = 50) -> dict[str, object]:
+        items = self.store.list_visualization_chunks(limit=limit)
+        nodes: dict[str, dict[str, object]] = {}
+        edges: list[dict[str, object]] = []
+
+        def add_node(node_id: str | None, node_type: str, label: str, data: dict[str, object]) -> None:
+            if not node_id:
+                return
+            nodes.setdefault(
+                node_id,
+                {
+                    "id": node_id,
+                    "type": node_type,
+                    "label": label,
+                    "data": data,
+                },
+            )
+
+        def add_edge(source: str | None, target: str | None, edge_type: str) -> None:
+            if not source or not target:
+                return
+            edge_id = f"{source}->{target}:{edge_type}"
+            if any(edge["id"] == edge_id for edge in edges):
+                return
+            edges.append(
+                {
+                    "id": edge_id,
+                    "source": source,
+                    "target": target,
+                    "type": edge_type,
+                }
+            )
+
+        for item in items:
+            raw_message = item.get("raw_message") if isinstance(item, dict) else None
+            document = item.get("document") if isinstance(item, dict) else None
+            embeddings = item.get("embeddings") if isinstance(item, dict) else []
+            raw_message_id = (
+                raw_message.get("raw_message_id")
+                if isinstance(raw_message, dict)
+                else None
+            )
+            document_id = item.get("document_id") if isinstance(item, dict) else None
+            chunk_id = item.get("chunk_id") if isinstance(item, dict) else None
+
+            add_node(
+                str(raw_message_id) if raw_message_id else None,
+                "raw_message",
+                str(raw_message_id or "raw message"),
+                raw_message if isinstance(raw_message, dict) else {},
+            )
+            add_node(
+                str(document_id) if document_id else None,
+                "document",
+                str(document_id or "document"),
+                document if isinstance(document, dict) else {},
+            )
+            add_node(
+                str(chunk_id) if chunk_id else None,
+                "chunk",
+                str(chunk_id or "chunk"),
+                {
+                    "status": item.get("status") if isinstance(item, dict) else None,
+                    "content_preview": item.get("content_preview")
+                    if isinstance(item, dict)
+                    else None,
+                    "embedding_status": item.get("embedding_status")
+                    if isinstance(item, dict)
+                    else None,
+                },
+            )
+            add_edge(
+                str(raw_message_id) if raw_message_id else None,
+                str(document_id) if document_id else None,
+                "creates_document",
+            )
+            add_edge(
+                str(document_id) if document_id else None,
+                str(chunk_id) if chunk_id else None,
+                "has_chunk",
+            )
+            if isinstance(embeddings, list):
+                for embedding in embeddings:
+                    if not isinstance(embedding, dict):
+                        continue
+                    embedding_id = embedding.get("embedding_id")
+                    add_node(
+                        str(embedding_id) if embedding_id else None,
+                        "embedding",
+                        str(embedding.get("model_id") or embedding_id),
+                        embedding,
+                    )
+                    add_edge(
+                        str(chunk_id) if chunk_id else None,
+                        str(embedding_id) if embedding_id else None,
+                        "has_embedding",
+                    )
+
+        return {
+            "ok": True,
+            "type": "graph",
+            "view_id": "graph_knowledge_view",
+            "status": "minimal",
+            "nodes": list(nodes.values()),
+            "edges": edges,
+            "count": {
+                "nodes": len(nodes),
+                "edges": len(edges),
+                "chunks": len(items),
+            },
+            "message": "minimal lineage graph; full knowledge graph remains coming_soon",
+        }
+
 
 def build_default_rag_service(config: RagRuntimeConfig | None = None) -> RagService:
     runtime_config = config or RagRuntimeConfig.from_env()

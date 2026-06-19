@@ -1,5 +1,32 @@
 # UniRAG 初期本地工具操作手册
 
+## Phase 08 visualization / agent resilience update
+
+This phase merges the remaining agent-connector verification with the
+visualization milestone.
+
+- Codex / Generic MCP remains the only verified live agent path for now
+- UniVA, Hermes, and OpenClaw real integrations are deferred until they are
+  needed later
+- connector registry failures are tested so they do not break `/health`,
+  `/api/modules`, or `/api/rag/health`
+- `GET /api/visualization/chunks` returns a read-only memory list with chunk,
+  document, raw message, embedding, stale, and deleted status summaries
+- `GET /api/visualization/graph` returns a minimal lineage graph:
+  `raw_message -> document -> chunk -> embedding`
+- the Vue console now includes a read-only `Memory Map` section
+- no WebUI/admin-only endpoint is exposed as a new MCP tool
+
+Quick REST checks:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/api/visualization/chunks
+Invoke-RestMethod http://127.0.0.1:8765/api/visualization/graph
+```
+
+The graph view is intentionally minimal. A full knowledge graph, graph editing,
+and embedding-space visualization remain later-stage work.
+
 ## Phase 07 interface connector update
 
 The local console now makes the external agent boundary explicit.
