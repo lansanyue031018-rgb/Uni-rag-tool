@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
     "http://127.0.0.1:8765";
 
   return {
+    base: "./",
     plugins: [vue()],
     server: {
       host: "127.0.0.1",

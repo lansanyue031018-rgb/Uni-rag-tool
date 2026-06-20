@@ -1,5 +1,7 @@
 param(
-    [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
+    [string]$RuntimeEnvPath,
+    [string]$PathRoot = $Root
 )
 
 $EnvPath = Join-Path $Root ".env"
@@ -12,7 +14,9 @@ foreach ($Name in @(
     "VECMEM_EMBEDDING_MODEL",
     "VECMEM_EMBEDDING_TIMEOUT_SECONDS",
     "VECMEM_RAG_DB_PATH",
-    "VECMEM_RAW_MD_DIR"
+    "VECMEM_RAW_MD_DIR",
+    "VECMEM_CHUNK_SIZE",
+    "VECMEM_CHUNK_OVERLAP"
 )) {
     if ([Environment]::GetEnvironmentVariable($Name, "Process")) {
         $ProtectedNames[$Name] = $true
@@ -64,12 +68,15 @@ function Import-EnvFile {
 
 Import-EnvFile -Path $ExamplePath
 Import-EnvFile -Path $EnvPath
+if ($RuntimeEnvPath) {
+    Import-EnvFile -Path $RuntimeEnvPath
+}
 
 $DbPath = [Environment]::GetEnvironmentVariable("VECMEM_RAG_DB_PATH", "Process")
 if ($DbPath -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
     [Environment]::SetEnvironmentVariable(
         "VECMEM_RAG_DB_PATH",
-        (Join-Path $Root $DbPath),
+        (Join-Path $PathRoot $DbPath),
         "Process"
     )
 }
@@ -78,7 +85,7 @@ $RawMdDir = [Environment]::GetEnvironmentVariable("VECMEM_RAW_MD_DIR", "Process"
 if ($RawMdDir -and -not [System.IO.Path]::IsPathRooted($RawMdDir)) {
     [Environment]::SetEnvironmentVariable(
         "VECMEM_RAW_MD_DIR",
-        (Join-Path $Root $RawMdDir),
+        (Join-Path $PathRoot $RawMdDir),
         "Process"
     )
 }

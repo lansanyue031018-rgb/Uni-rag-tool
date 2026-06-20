@@ -9,13 +9,16 @@ import {
   fetchInterfaceCapabilities,
   fetchInterfaceConnectors,
   fetchModules,
+  fetchRuntimeConfig,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
+  updateRuntimeConfig,
 } from "../api/console";
 import type {
   InterfaceConnector,
   ModuleInfo,
   ModuleStatus,
+  RuntimeConfigField,
   VisualizationChunkItem,
 } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
@@ -36,6 +39,10 @@ type SectionId =
 
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
+const selectedConfigModule = ref<ModuleInfo | null>(null);
+const isConfigDialogOpen = ref(false);
+const configDraft = ref<Record<string, string>>({});
+const configSaveMessage = ref("");
 const ragSection = computed(() =>
   ["ingest", "search", "chunks", "reindex", "eval"].includes(activeSection.value)
     ? (activeSection.value as "ingest" | "search" | "chunks" | "reindex" | "eval")
@@ -63,6 +70,11 @@ const healthQuery = useQuery({
 const modulesQuery = useQuery({
   queryKey: ["console-modules", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchModules(runtimeConfig.apiBaseUrl),
+});
+
+const runtimeConfigQuery = useQuery({
+  queryKey: ["runtime-config", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchRuntimeConfig(runtimeConfig.apiBaseUrl),
 });
 
 const interfaceConnectorsQuery = useQuery({
@@ -148,6 +160,22 @@ const endpointLabel = computed(
   () => runtimeConfig.apiBaseUrl || "Vite 同源代理",
 );
 
+const selectedConfigFields = computed<RuntimeConfigField[]>(() => {
+  const moduleId = selectedConfigModule.value?.id;
+  if (!moduleId) {
+    return [];
+  }
+  return (runtimeConfigQuery.data.value?.fields ?? []).filter((field) =>
+    field.module_ids.includes(moduleId),
+  );
+});
+
+const selectedConfigTitle = computed(() =>
+  selectedConfigModule.value
+    ? `${selectedConfigModule.value.name} runtime config`
+    : "Runtime config",
+);
+
 function categoryLabel(category: string): string {
   return categoryLabels[category] ?? category;
 }
@@ -168,9 +196,38 @@ function lineageLabel(item: VisualizationChunkItem): string {
   return item.lineage.length > 0 ? item.lineage.join(" -> ") : item.chunk_id;
 }
 
+function openModuleConfig(module: ModuleInfo): void {
+  selectedConfigModule.value = module;
+  isConfigDialogOpen.value = true;
+  configSaveMessage.value = "";
+  configDraft.value = Object.fromEntries(
+    (runtimeConfigQuery.data.value?.fields ?? [])
+      .filter((field) => field.module_ids.includes(module.id))
+      .map((field) => [field.name, field.sensitive ? "" : field.value]),
+  );
+}
+
+function updateConfigDraft(name: string, event: Event): void {
+  configDraft.value = {
+    ...configDraft.value,
+    [name]: (event.target as HTMLInputElement).value,
+  };
+}
+
+async function saveModuleConfig(): Promise<void> {
+  const values = Object.fromEntries(
+    Object.entries(configDraft.value).filter(([, value]) => value.trim() !== ""),
+  );
+  await updateRuntimeConfig(runtimeConfig.apiBaseUrl, values);
+  await runtimeConfigQuery.refetch();
+  configSaveMessage.value =
+    "Config saved. Restart the desktop backend to apply changes.";
+}
+
 function retryAll(): void {
   void healthQuery.refetch();
   void modulesQuery.refetch();
+  void runtimeConfigQuery.refetch();
   void interfaceConnectorsQuery.refetch();
   void interfaceCapabilitiesQuery.refetch();
   void visualizationChunksQuery.refetch();
@@ -208,6 +265,9 @@ function retryAll(): void {
       <div class="sidebar-footer">
         <span class="eyebrow">运行环境</span>
         <strong>{{ runtimeConfig.runtime === "electron" ? "Desktop" : "Browser" }}</strong>
+        <span v-if="runtimeConfig.runtime === 'electron'">
+          backend: {{ runtimeConfig.backendMode }}
+        </span>
         <code>{{ endpointLabel }}</code>
       </div>
     </aside>
@@ -340,12 +400,82 @@ function retryAll(): void {
                 class="module-action"
                 type="button"
                 :disabled="module.status === 'coming_soon' || module.status === 'disabled'"
+                @click="openModuleConfig(module)"
               >
                 {{ module.status === "coming_soon" ? "敬请期待" : "查看配置" }}
               </button>
             </article>
           </div>
         </section>
+
+        <div
+          v-if="isConfigDialogOpen && selectedConfigModule"
+          class="config-modal-backdrop"
+          role="presentation"
+          @click.self="isConfigDialogOpen = false"
+        >
+          <section
+            class="config-modal"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="selectedConfigTitle"
+          >
+            <div class="section-heading">
+              <div>
+                <span class="eyebrow">RUNTIME CONFIG</span>
+                <h2>{{ selectedConfigTitle }}</h2>
+                <p>
+                  Source file:
+                  <code>{{ runtimeConfigQuery.data.value?.runtime_config_path ?? "read only process env" }}</code>
+                </p>
+              </div>
+              <button
+                class="modal-close-button"
+                type="button"
+                aria-label="Close runtime config"
+                @click="isConfigDialogOpen = false"
+              >
+                x
+              </button>
+            </div>
+
+            <p v-if="selectedConfigFields.length === 0" class="empty-state">
+              This module has no editable runtime config yet.
+            </p>
+
+            <div v-else class="config-editor-grid">
+              <label
+                v-for="field in selectedConfigFields"
+                :key="field.name"
+                class="config-field"
+              >
+                <span>{{ field.label }}</span>
+                <input
+                  :type="field.type === 'password' ? 'password' : 'text'"
+                  :placeholder="field.sensitive && field.has_value ? field.value : ''"
+                  :value="configDraft[field.name] ?? ''"
+                  @input="updateConfigDraft(field.name, $event)"
+                />
+                <small>
+                  {{ field.name }} / source: {{ field.source }}
+                  <template v-if="field.reindex_required"> / reindex may be required</template>
+                </small>
+              </label>
+            </div>
+
+            <div class="config-actions">
+              <ElButton
+                type="primary"
+                :disabled="!runtimeConfigQuery.data.value?.writable"
+                @click="saveModuleConfig"
+              >
+                Save runtime config
+              </ElButton>
+              <ElButton @click="isConfigDialogOpen = false">Close</ElButton>
+              <span>{{ configSaveMessage }}</span>
+            </div>
+          </section>
+        </div>
 
         <RagDebugPanel v-if="ragSection" :section="ragSection" />
 

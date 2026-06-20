@@ -60,6 +60,39 @@ const modulesPayload = {
   active_modules: {},
 };
 
+const runtimeConfigPayload = {
+  ok: true,
+  runtime_config_path: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/config/runtime.env",
+  writable: true,
+  user_data_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool",
+  data_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/data",
+  log_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/logs",
+  fields: [
+    {
+      name: "VECMEM_CHUNK_SIZE",
+      label: "Chunk Size",
+      module_ids: ["fixed_length_chunker"],
+      type: "number",
+      value: "1200",
+      has_value: true,
+      source: "runtime_env",
+      restart_required: true,
+      reindex_required: true,
+    },
+    {
+      name: "VECMEM_CHUNK_OVERLAP",
+      label: "Chunk Overlap",
+      module_ids: ["fixed_length_chunker"],
+      type: "number",
+      value: "120",
+      has_value: true,
+      source: "runtime_env",
+      restart_required: true,
+      reindex_required: true,
+    },
+  ],
+};
+
 const interfaceConnectorsPayload = {
   ok: true,
   active_connector: "generic_mcp_connector",
@@ -353,6 +386,8 @@ const auditLogsPayload = {
   ],
 };
 
+const runtimeConfigPatchSpy = vi.fn();
+
 function jsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
     status: 200,
@@ -361,14 +396,28 @@ function jsonResponse(payload: unknown): Response {
 }
 
 function stubConsoleFetch(): void {
+  runtimeConfigPatchSpy.mockReset();
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/runtime/config") && init?.method === "PATCH") {
+        runtimeConfigPatchSpy(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          jsonResponse({
+            ...runtimeConfigPayload,
+            restart_required: true,
+            message: "Runtime config saved. Restart the desktop backend to apply changes.",
+          }),
+        );
+      }
       if (url.endsWith("/health")) {
         return Promise.resolve(jsonResponse(healthPayload));
       }
       if (url.endsWith("/api/modules")) {
         return Promise.resolve(jsonResponse(modulesPayload));
+      }
+      if (url.endsWith("/api/runtime/config")) {
+        return Promise.resolve(jsonResponse(runtimeConfigPayload));
       }
       if (url.endsWith("/api/interface/connectors")) {
         return Promise.resolve(jsonResponse(interfaceConnectorsPayload));
@@ -444,6 +493,27 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
     expect(wrapper.text()).toContain("fixed_length_chunker");
 
+    await wrapper.findAll("button.module-action")[1].trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("runtime config");
+    expect(wrapper.text()).toContain("Source file:");
+    expect(wrapper.text()).toContain("VECMEM_CHUNK_SIZE");
+    expect(wrapper.findAll(".config-field input")).toHaveLength(2);
+    expect(wrapper.findAll(".config-field input").some((input) =>
+      String((input.element as HTMLInputElement).value).includes("runtime.env"),
+    )).toBe(false);
+
+    await wrapper.find('input[placeholder=""]').setValue("1400");
+    await wrapper.find(".config-actions .el-button").trigger("click");
+    await flushPromises();
+    expect(runtimeConfigPatchSpy).toHaveBeenCalledWith({
+      values: {
+        VECMEM_CHUNK_SIZE: "1400",
+        VECMEM_CHUNK_OVERLAP: "120",
+      },
+    });
+    expect(wrapper.text()).toContain("Config saved.");
+
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("RAG admin panel");
@@ -502,6 +572,7 @@ describe("ConsoleOverview", () => {
       .fn()
       .mockResolvedValueOnce(jsonResponse(healthPayload))
       .mockResolvedValueOnce(jsonResponse(modulesPayload))
+      .mockResolvedValueOnce(jsonResponse(runtimeConfigPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
       .mockResolvedValueOnce(jsonResponse(visualizationChunksPayload))

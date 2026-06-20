@@ -564,6 +564,82 @@ code {
   background: #f0f2ed;
 }
 
+.config-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(17 24 39 / 58%);
+}
+
+.config-modal {
+  width: min(920px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px 5px 18px 5px;
+  background: #fbfbf8;
+  box-shadow: 0 24px 80px rgb(17 24 39 / 35%);
+}
+
+.modal-close-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--green-dark);
+  background: #fff;
+  cursor: pointer;
+}
+
+.config-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.config-field {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px 4px 12px 4px;
+  background: #fff;
+}
+
+.config-field span {
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.config-field input {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fbfbf8;
+}
+
+.config-field small,
+.config-actions span {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.config-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
 .offline-panel {
   margin-top: 40px;
   padding: 28px;

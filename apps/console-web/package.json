@@ -8,9 +8,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "desktop:check": "node electron/check-config.cjs",
+    "desktop:check": "node electron/check-config.cjs && node electron/backend-manager.check.cjs",
+    "desktop:dev": "set VITE_DEV_SERVER_URL=http://127.0.0.1:5173&& electron .",
     "desktop:pack": "npm run build && electron-builder --dir",
     "desktop:dist": "npm run build && electron-builder",
+    "desktop:installer": "npm run desktop:dist",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -19,12 +21,46 @@
   "build": {
     "appId": "com.lansanyue.unirag",
     "productName": "UniRAG Local Tool",
-    "copyright": "Copyright © 2026 lansanyue",
+    "copyright": "Copyright (c) 2026 lansanyue",
     "asar": true,
+    "icon": "build/icon.png",
+    "electronDist": "node_modules/electron/dist",
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/*.check.cjs",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../vecmem",
+        "to": "backend/vecmem",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!tests/**"
+        ]
+      },
+      {
+        "from": "../../migrations",
+        "to": "backend/migrations",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../../.env.example",
+        "to": "backend/.env.example"
+      },
+      {
+        "from": "../../scripts",
+        "to": "backend/scripts",
+        "filter": [
+          "load-env.ps1",
+          "run-mcp-server.ps1"
+        ]
+      }
     ],
     "directories": {
       "output": "release"
@@ -34,7 +70,18 @@
         "nsis",
         "portable"
       ],
+      "icon": "build/icon.ico",
       "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "shortcutName": "UniRAG Local Tool"
     },
     "mac": {
       "target": [

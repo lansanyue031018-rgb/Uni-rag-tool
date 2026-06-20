@@ -18,6 +18,7 @@ import type {
   RegistryHealth,
   RetrievalLogsResponse,
   RetrieverId,
+  RuntimeConfigResponse,
   VisualizationChunksResponse,
   VisualizationGraphResponse,
 } from "./types";
@@ -61,6 +62,25 @@ export function fetchConsoleHealth(baseUrl: string): Promise<RegistryHealth> {
 
 export function fetchModules(baseUrl: string): Promise<ModulesResponse> {
   return requestJson<ModulesResponse>(endpoint(baseUrl, "/api/modules"));
+}
+
+export function fetchRuntimeConfig(
+  baseUrl: string,
+): Promise<RuntimeConfigResponse> {
+  return requestJson<RuntimeConfigResponse>(
+    endpoint(baseUrl, "/api/runtime/config"),
+  );
+}
+
+export function updateRuntimeConfig(
+  baseUrl: string,
+  values: Record<string, string>,
+): Promise<RuntimeConfigResponse> {
+  return sendJson<RuntimeConfigResponse>(
+    endpoint(baseUrl, "/api/runtime/config"),
+    "PATCH",
+    { values },
+  );
 }
 
 export function fetchInterfaceConnectors(

@@ -32,6 +32,31 @@ export interface ModulesResponse {
   active_modules: Record<string, string>;
 }
 
+export interface RuntimeConfigField {
+  name: string;
+  label: string;
+  module_ids: string[];
+  type: "string" | "password" | "number" | "path" | string;
+  value: string;
+  has_value: boolean;
+  source: "runtime_env" | "process_env" | "default" | string;
+  sensitive?: boolean;
+  restart_required?: boolean;
+  reindex_required?: boolean;
+}
+
+export interface RuntimeConfigResponse {
+  ok: boolean;
+  runtime_config_path: string | null;
+  writable: boolean;
+  user_data_dir: string | null;
+  data_dir: string | null;
+  log_dir: string | null;
+  fields: RuntimeConfigField[];
+  restart_required?: boolean;
+  message?: string;
+}
+
 export type ConnectorStatus = ModuleStatus;
 export type CapabilitySurface = "agent" | "webui_admin";
 
