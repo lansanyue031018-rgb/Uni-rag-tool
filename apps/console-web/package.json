@@ -21,6 +21,7 @@
     "productName": "UniRAG Local Tool",
     "copyright": "Copyright (c) 2026 lansanyue",
     "asar": true,
+    "electronDist": "node_modules/electron/dist",
     "files": [
       "dist/**/*",
       "electron/**/*",
