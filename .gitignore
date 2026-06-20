@@ -2,6 +2,16 @@
 .worktrees/
 worktrees/
 
+# Local-only planning, agent instructions, and build notes
+README-project-build-guide.md
+AGENTS.md
+BOOTSTRAP.md
+agent.md
+skill.md
+CHANGELOG.md
+docs/
+specs/
+
 # Python caches and virtual environments
 __pycache__/
 *.py[cod]
@@ -33,8 +43,7 @@ junit.xml
 *.temp
 
 # Local planning and handoff drafts
-docs/plans/
-templates/phase-handoff*.md
+templates/
 
 # Local runtime data
 *.db

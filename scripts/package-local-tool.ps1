@@ -33,11 +33,9 @@ function Copy-ProjectItem {
     }
 }
 
-Copy-ProjectItem "README_LOCAL_TOOL.md"
 Copy-ProjectItem "README.md"
 Copy-ProjectItem ".env.example"
 Copy-ProjectItem "migrations"
-Copy-ProjectItem "docs"
 Copy-ProjectItem "scripts"
 Copy-ProjectItem "vecmem\requirements.txt"
 Copy-ProjectItem "vecmem\__init__.py"
