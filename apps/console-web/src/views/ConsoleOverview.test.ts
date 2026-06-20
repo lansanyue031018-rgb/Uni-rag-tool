@@ -17,7 +17,7 @@ const healthPayload = {
 const modulesPayload = {
   ok: true,
   category: null,
-  categories: ["embedding", "vectorstore", "agent_connector"],
+  categories: ["embedding", "chunking", "vectorstore", "agent_connector"],
   modules: [
     {
       id: "openai_compatible",
@@ -27,6 +27,15 @@ const modulesPayload = {
       description: "Remote embedding adapter.",
       config_schema: {},
       capabilities: ["embed"],
+    },
+    {
+      id: "fixed_length_chunker",
+      name: "Fixed Length Chunker",
+      category: "chunking",
+      status: "experimental",
+      description: "Offline deterministic chunker.",
+      config_schema: {},
+      capabilities: ["chunk", "offline"],
     },
     {
       id: "sqlite_vec",
@@ -47,7 +56,7 @@ const modulesPayload = {
       capabilities: ["mcp", "agent_safe"],
     },
   ],
-  count: 3,
+  count: 4,
   active_modules: {},
 };
 
@@ -149,6 +158,12 @@ const ragHealthPayload = {
       status: "ready",
       model_id: "fake-embedding",
     },
+    chunking: {
+      id: "fixed_length_chunker",
+      status: "experimental",
+      chunk_size: 1200,
+      overlap: 120,
+    },
     vectorstore: {
       id: "sqlite_blob_vectorstore",
       status: "ready",
@@ -204,6 +219,11 @@ const chunksPayload = {
       char_count: 18,
       chunk_index: 0,
       status: "embedded",
+      chunker_id: "fixed_length_chunker",
+      chunk_size: 1200,
+      chunk_overlap: 120,
+      start_char: 0,
+      end_char: 18,
       content_hash: "hash",
       metadata: {},
       embedding_count: 1,
@@ -232,6 +252,11 @@ const visualizationChunksPayload = {
       char_count: 18,
       chunk_index: 0,
       status: "embedded",
+      chunker_id: "fixed_length_chunker",
+      chunk_size: 1200,
+      chunk_overlap: 120,
+      start_char: 0,
+      end_char: 18,
       created_at: "2026-06-18T00:00:00Z",
       updated_at: "2026-06-18T00:00:00Z",
       edited_at: null,
@@ -311,6 +336,23 @@ const retrievalLogsPayload = {
   ],
 };
 
+const auditLogsPayload = {
+  ok: true,
+  count: 1,
+  logs: [
+    {
+      audit_id: "audit_1",
+      action: "ingest",
+      target_type: "document",
+      target_id: "doc_1",
+      surface: "webui_admin",
+      status: "success",
+      metadata: { chunk_count: 1 },
+      created_at: "2026-06-18T00:00:00Z",
+    },
+  ],
+};
+
 function jsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
     status: 200,
@@ -345,6 +387,9 @@ function stubConsoleFetch(): void {
       }
       if (url.includes("/api/retrieval-logs")) {
         return Promise.resolve(jsonResponse(retrievalLogsPayload));
+      }
+      if (url.includes("/api/audit/logs")) {
+        return Promise.resolve(jsonResponse(auditLogsPayload));
       }
       if (url.includes("/api/reindex/jobs")) {
         return Promise.resolve(jsonResponse(reindexJobsPayload));
@@ -389,7 +434,7 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).not.toContain("OpenAI Compatible Embedding");
   });
 
-  it("shows backend health, modules, and the RAG admin panel", async () => {
+  it("shows backend health, modules, and sectioned admin panels", async () => {
     stubConsoleFetch();
 
     const wrapper = mountOverview();
@@ -397,22 +442,49 @@ describe("ConsoleOverview", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
+    expect(wrapper.text()).toContain("fixed_length_chunker");
+
+    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("RAG admin panel");
+    expect(wrapper.text()).toContain("Chunking preview");
+
+    await wrapper.get("button.nav-item:nth-of-type(3)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("passthrough_reranker");
+    expect(wrapper.text()).toContain("webui_debug");
+
+    await wrapper.get("button.nav-item:nth-of-type(4)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("alpha chunk memory");
+
+    await wrapper.get("button.nav-item:nth-of-type(5)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Rebuild embedding index");
+    expect(wrapper.text()).toContain("1 / 1 embedded");
+
+    await wrapper.get("button.nav-item:nth-of-type(6)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Eval seed");
+
+    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Memory Map");
+    expect(wrapper.text()).toContain("graph_knowledge_view");
+    expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
+
+    await wrapper.get("button.nav-item:nth-of-type(8)").trigger("click");
+    await flushPromises();
     expect(wrapper.text()).toContain("Agent connectors");
     expect(wrapper.text()).toContain("Generic MCP Connector");
     expect(wrapper.text()).toContain("OpenClaw MCP Connector");
     expect(wrapper.text()).toContain("rag_search");
     expect(wrapper.text()).toContain("admin.eval_loop");
-    expect(wrapper.text()).toContain("Memory Map");
-    expect(wrapper.text()).toContain("graph_knowledge_view");
-    expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
-    expect(wrapper.text()).toContain("RAG admin panel");
-    expect(wrapper.text()).toContain("alpha chunk memory");
-    expect(wrapper.text()).toContain("passthrough_reranker");
-    expect(wrapper.text()).toContain("openai_compatible_embedding");
-    expect(wrapper.text()).toContain("webui_debug");
-    expect(wrapper.text()).toContain("Rebuild embedding index");
-    expect(wrapper.text()).toContain("Eval seed");
-    expect(wrapper.text()).toContain("1 / 1 embedded");
+
+    await wrapper.get("button.nav-item:nth-of-type(9)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("操作日志");
+    expect(wrapper.text()).toContain("ingest -> document");
   });
 
   it("shows a retryable error when the backend is offline", async () => {
@@ -432,8 +504,9 @@ describe("ConsoleOverview", () => {
       .mockResolvedValueOnce(jsonResponse(modulesPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
-      .mockResolvedValueOnce(jsonResponse(ragHealthPayload))
-      .mockResolvedValueOnce(jsonResponse(chunksPayload))
+      .mockResolvedValueOnce(jsonResponse(visualizationChunksPayload))
+      .mockResolvedValueOnce(jsonResponse(visualizationGraphPayload))
+      .mockResolvedValueOnce(jsonResponse(auditLogsPayload))
       .mockRejectedValue(new TypeError("Failed to fetch"));
     vi.stubGlobal("fetch", fetchMock);
 

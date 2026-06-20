@@ -86,6 +86,11 @@ export interface VisualizationChunkItem {
   char_count: number;
   chunk_index: number;
   status: string;
+  chunker_id: string | null;
+  chunk_size: number | null;
+  chunk_overlap: number | null;
+  start_char: number | null;
+  end_char: number | null;
   created_at: string;
   updated_at: string;
   edited_at: string | null;
@@ -185,6 +190,7 @@ export interface RagHealth {
   };
   modules?: {
     embedding?: Record<string, unknown>;
+    chunking?: Record<string, unknown>;
     vectorstore?: Record<string, unknown>;
     retrieval?: Record<string, unknown>;
     rerank?: Record<string, unknown>;
@@ -248,6 +254,11 @@ export interface RagChunk {
   chunk_index: number;
   status: string;
   content_hash: string;
+  chunker_id?: string | null;
+  chunk_size?: number | null;
+  chunk_overlap?: number | null;
+  start_char?: number | null;
+  end_char?: number | null;
   metadata: Record<string, unknown>;
   embedding_count: number;
   embedded_count: number;
@@ -285,6 +296,13 @@ export interface RagIngestResponse {
   chunk_ids: string[];
   raw_md_path?: string;
   content_hash?: string;
+  chunking?: {
+    chunker_id: string;
+    chunk_size: number;
+    overlap: number;
+    chunk_count: number;
+  };
+  chunks?: Array<Record<string, unknown>>;
   messages?: Record<string, unknown>[];
   embedding: {
     ok: boolean;
@@ -345,6 +363,23 @@ export interface RetrievalLog {
 export interface RetrievalLogsResponse {
   ok: boolean;
   logs: RetrievalLog[];
+  count: number;
+}
+
+export interface AuditLog {
+  audit_id: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  surface: string;
+  status: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuditLogsResponse {
+  ok: boolean;
+  logs: AuditLog[];
   count: number;
 }
 

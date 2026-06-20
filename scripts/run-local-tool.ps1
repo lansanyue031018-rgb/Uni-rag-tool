@@ -25,8 +25,18 @@ Require-Command npm
 if (-not $env:VECMEM_RAG_DB_PATH) {
     $env:VECMEM_RAG_DB_PATH = $DefaultDbPath
 }
+if (-not $env:VECMEM_RAW_MD_DIR) {
+    $env:VECMEM_RAW_MD_DIR = (Join-Path $Root "data\raw-md")
+}
+if (-not $env:VECMEM_CHUNK_SIZE) {
+    $env:VECMEM_CHUNK_SIZE = "1200"
+}
+if (-not $env:VECMEM_CHUNK_OVERLAP) {
+    $env:VECMEM_CHUNK_OVERLAP = "120"
+}
 
 New-Item -ItemType Directory -Force -Path (Split-Path $env:VECMEM_RAG_DB_PATH) | Out-Null
+New-Item -ItemType Directory -Force -Path $env:VECMEM_RAW_MD_DIR | Out-Null
 
 if (-not $SkipInstall) {
     python -m pip install -r (Join-Path $Root "vecmem\requirements.txt")
@@ -48,15 +58,18 @@ $ApiBase = "http://${HostAddress}:$ApiPort"
 $WebBase = "http://${HostAddress}:$WebPort"
 
 $BackendJob = Start-Job -Name "unirag-api" -ScriptBlock {
-    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
+    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $RawMdDirValue, $ChunkSizeValue, $ChunkOverlapValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
     Set-Location $RootPath
     $env:VECMEM_RAG_DB_PATH = $DbPathValue
+    $env:VECMEM_RAW_MD_DIR = $RawMdDirValue
+    $env:VECMEM_CHUNK_SIZE = $ChunkSizeValue
+    $env:VECMEM_CHUNK_OVERLAP = $ChunkOverlapValue
     $env:VECMEM_EMBEDDING_API_BASE = $EmbeddingApiBase
     $env:VECMEM_EMBEDDING_API_KEY = $EmbeddingApiKey
     $env:VECMEM_EMBEDDING_MODEL = $EmbeddingModel
     $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS = $EmbeddingTimeoutSeconds
     python -m uvicorn vecmem.console_api.app:app --host $HostAddressValue --port $ApiPortValue
-} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECMEM_RAG_DB_PATH, $env:VECMEM_EMBEDDING_API_BASE, $env:VECMEM_EMBEDDING_API_KEY, $env:VECMEM_EMBEDDING_MODEL, $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS
+} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECMEM_RAG_DB_PATH, $env:VECMEM_RAW_MD_DIR, $env:VECMEM_CHUNK_SIZE, $env:VECMEM_CHUNK_OVERLAP, $env:VECMEM_EMBEDDING_API_BASE, $env:VECMEM_EMBEDDING_API_KEY, $env:VECMEM_EMBEDDING_MODEL, $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS
 
 try {
     $Ready = $false

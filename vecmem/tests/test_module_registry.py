@@ -67,6 +67,7 @@ class ModuleRegistryTests(unittest.TestCase):
         self.assertEqual(
             {
                 "embedding",
+                "chunking",
                 "vectorstore",
                 "retrieval",
                 "rerank",
@@ -83,6 +84,7 @@ class ModuleRegistryTests(unittest.TestCase):
             if module.id
             in {
                 "openai_compatible_embedding",
+                "fixed_length_chunker",
                 "sqlite_blob_vectorstore",
                 "keyword_search",
                 "semantic_search",
@@ -96,6 +98,7 @@ class ModuleRegistryTests(unittest.TestCase):
         self.assertEqual(
             {
                 "openai_compatible_embedding",
+                "fixed_length_chunker",
                 "sqlite_blob_vectorstore",
                 "keyword_search",
                 "semantic_search",

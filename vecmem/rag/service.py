@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from vecmem.chunking import ChunkDraft, FixedLengthChunker
 from vecmem.embedding.openai_compatible import (
     EmbeddingConfigurationError,
     EmbeddingVector,
@@ -41,12 +43,15 @@ class RagService:
         reranker: PassthroughReranker | None = None,
         embedding_config_error: str | None = None,
         raw_md_dir: str = "data/raw-md",
+        chunker: FixedLengthChunker | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
         self.reranker = reranker or PassthroughReranker()
         self.embedding_config_error = embedding_config_error
         self.raw_md_dir = Path(raw_md_dir)
+        self.chunker = chunker or FixedLengthChunker()
+        self._reindex_lock = threading.Lock()
 
     def close(self) -> None:
         self.store.close()
@@ -83,7 +88,14 @@ class RagService:
         return {
             "status": "ok" if store_health.get("ok") else "degraded",
             "pipeline": {
-                "steps": ["retrieve", "rerank", "response"],
+                "steps": [
+                    "ingest",
+                    "chunk",
+                    "embed",
+                    "retrieve",
+                    "rerank",
+                    "response",
+                ],
                 "retrieval": [
                     "semantic_search",
                     "keyword_search",
@@ -105,6 +117,12 @@ class RagService:
                     "model_id": current_model_id,
                     "health": embedding_health,
                     "dimension_check": embedding_index,
+                },
+                "chunking": {
+                    "id": self.chunker.chunker_id,
+                    "status": "experimental",
+                    "chunk_size": self.chunker.chunk_size,
+                    "overlap": self.chunker.overlap,
                 },
                 "vectorstore": {
                     "id": self.store.vector_store_id,
@@ -170,9 +188,13 @@ class RagService:
             raw_message_id = result.get("raw_message_id")
             if isinstance(raw_message_id, str):
                 raw_message_ids.append(raw_message_id)
-            chunk_id = result.get("chunk_id")
-            if isinstance(chunk_id, str):
-                chunk_ids.append(chunk_id)
+            result_chunk_ids = result.get("chunk_ids")
+            if isinstance(result_chunk_ids, list):
+                chunk_ids.extend(
+                    chunk_id
+                    for chunk_id in result_chunk_ids
+                    if isinstance(chunk_id, str)
+                )
             if result.get("duplicate"):
                 duplicate_count += 1
             embedding = result.get("embedding")
@@ -224,7 +246,11 @@ class RagService:
         created = self._normalize_created_at(created_at)
         created_iso = created.isoformat()
         digest = content_hash(clean_content)
-        existing = self.store.find_active_chunk_by_content_hash(
+        existing_document = self.store.find_active_document_by_content_hash(
+            source=clean_source,
+            content_hash_value=digest,
+        )
+        existing = existing_document or self.store.find_active_chunk_by_content_hash(
             source=clean_source,
             content_hash_value=digest,
         )
@@ -250,21 +276,41 @@ class RagService:
         )
 
         if existing is not None:
+            chunk_ids = existing.get("chunk_ids")
+            if not isinstance(chunk_ids, list):
+                chunk_id = existing.get("chunk_id")
+                chunk_ids = [chunk_id] if isinstance(chunk_id, str) else []
+            primary_chunk_id = str(chunk_ids[0]) if chunk_ids else ""
+            self._audit(
+                action="ingest",
+                target_type="document",
+                target_id=str(existing["document_id"]),
+                surface=self._surface_from_metadata(safe_metadata, clean_source),
+                status="duplicate",
+                metadata={
+                    "source": clean_source,
+                    "raw_message_id": raw_message_id,
+                    "chunk_count": len(chunk_ids),
+                },
+            )
             return {
                 "ok": True,
                 "duplicate": True,
                 "ingested": 0,
                 "raw_message_id": raw_message_id,
-                "chunk_id": existing["chunk_id"],
-                "chunk_ids": [existing["chunk_id"]],
+                "chunk_id": primary_chunk_id,
+                "chunk_ids": chunk_ids,
                 "document_id": existing["document_id"],
                 "raw_md_path": raw_md_path,
                 "content_hash": digest,
+                "chunking": self._chunking_payload(chunk_count=len(chunk_ids)),
                 "embedding": {"ok": True, "error": None, "records": []},
             }
 
-        ids = self.store.add_document_with_chunk(
+        chunk_drafts = self.chunker.chunk_text(clean_content)
+        ids = self.store.add_document_with_chunks(
             content=clean_content,
+            chunks=[self._chunk_draft_payload(draft) for draft in chunk_drafts],
             source=clean_source,
             raw_message_id=raw_message_id,
             created_at=created_iso,
@@ -276,6 +322,9 @@ class RagService:
                 "role": clean_role,
                 "raw_md_path": raw_md_path,
             },
+            chunker_id=self.chunker.chunker_id,
+            chunk_size=self.chunker.chunk_size,
+            chunk_overlap=self.chunker.overlap,
         )
         embedding_records: list[dict[str, object]] = []
         embedding_error: str | None = None
@@ -283,34 +332,109 @@ class RagService:
             embedding_error = self.embedding_config_error or "embedding is not configured"
         else:
             try:
-                vector = self.embedder.embed([clean_content])[0]
-                embedding_records.append(
-                    self.store.upsert_embedding(
-                        chunk_id=ids["chunk_id"],
-                        embedding_id=vector.embedding_id,
-                        model_id=vector.model_id,
-                        vector=vector.vector,
-                    )
+                vectors = self.embedder.embed(
+                    [str(chunk["content"]) for chunk in ids["chunks"]]
                 )
+                for chunk, vector in zip(ids["chunks"], vectors):
+                    embedding_records.append(
+                        self.store.upsert_embedding(
+                            chunk_id=str(chunk["chunk_id"]),
+                            embedding_id=vector.embedding_id,
+                            model_id=vector.model_id,
+                            vector=vector.vector,
+                        )
+                    )
             except Exception as exc:  # pragma: no cover - exact upstream errors vary
                 embedding_error = str(exc)
+
+        chunk_ids = [str(chunk_id) for chunk_id in ids["chunk_ids"]]
+        self._audit(
+            action="ingest",
+            target_type="document",
+            target_id=str(ids["document_id"]),
+            surface=self._surface_from_metadata(safe_metadata, clean_source),
+            status="success" if embedding_error is None else "degraded",
+            metadata={
+                "source": clean_source,
+                "raw_message_id": raw_message_id,
+                "chunk_count": len(chunk_ids),
+                "embedding_error": embedding_error,
+            },
+        )
 
         return {
             "ok": True,
             "duplicate": False,
-            "ingested": 1,
+            "ingested": len(chunk_ids),
             "raw_message_id": raw_message_id,
             "document_id": ids["document_id"],
-            "chunk_id": ids["chunk_id"],
-            "chunk_ids": [ids["chunk_id"]],
+            "chunk_id": chunk_ids[0],
+            "chunk_ids": chunk_ids,
+            "chunks": ids["chunks"],
             "raw_md_path": raw_md_path,
             "content_hash": digest,
+            "chunking": self._chunking_payload(chunk_count=len(chunk_ids)),
             "embedding": {
                 "ok": embedding_error is None,
                 "error": embedding_error,
                 "records": embedding_records,
             },
         }
+
+    def _chunk_draft_payload(self, draft: ChunkDraft) -> dict[str, object]:
+        return {
+            "content": draft.content,
+            "chunk_index": draft.chunk_index,
+            "start_char": draft.start_char,
+            "end_char": draft.end_char,
+            "metadata": draft.metadata,
+        }
+
+    def _chunking_payload(self, *, chunk_count: int) -> dict[str, object]:
+        return {
+            "chunker_id": self.chunker.chunker_id,
+            "chunk_size": self.chunker.chunk_size,
+            "overlap": self.chunker.overlap,
+            "chunk_count": chunk_count,
+        }
+
+    def _surface_from_metadata(
+        self,
+        metadata: dict[str, Any],
+        source: str,
+    ) -> str:
+        surface = metadata.get("surface")
+        if isinstance(surface, str) and surface.strip():
+            return surface.strip()
+        if source == "console-web":
+            return "webui_admin"
+        if source in {"mcp", "mcp_agent"}:
+            return "mcp_agent"
+        return source or "rag_service"
+
+    def _audit(
+        self,
+        *,
+        action: str,
+        target_type: str,
+        target_id: str | None,
+        surface: str = "webui_admin",
+        status: str = "success",
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        clean_metadata = {
+            key: value
+            for key, value in (metadata or {}).items()
+            if key.lower() not in {"key", "api_key", "token", "secret", "password"}
+        }
+        self.store.log_audit(
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            surface=surface,
+            status=status,
+            metadata=clean_metadata,
+        )
 
     def _normalize_created_at(self, value: str | None) -> datetime:
         if not value:
@@ -394,6 +518,12 @@ class RagService:
                 "code": "CHUNK_NOT_FOUND",
                 "message": f"chunk not found: {chunk_id}",
             }
+        self._audit(
+            action="chunk_edit",
+            target_type="chunk",
+            target_id=chunk_id,
+            metadata={"char_count": len(content.strip())},
+        )
         return {
             "ok": True,
             "chunk": chunk,
@@ -411,6 +541,11 @@ class RagService:
                 "code": "CHUNK_NOT_FOUND",
                 "message": f"chunk not found: {chunk_id}",
             }
+        self._audit(
+            action="chunk_delete",
+            target_type="chunk",
+            target_id=chunk_id,
+        )
         return {
             "ok": True,
             "chunk": chunk,
@@ -442,11 +577,27 @@ class RagService:
                 vector=vector.vector,
             )
         except Exception as exc:  # pragma: no cover - exact upstream errors vary
+            self._audit(
+                action="chunk_reembedding",
+                target_type="chunk",
+                target_id=chunk_id,
+                status="failed",
+                metadata={"error": str(exc)},
+            )
             return {
                 "ok": False,
                 "code": "EMBEDDING_FAILED",
                 "message": str(exc),
             }
+        self._audit(
+            action="chunk_reembedding",
+            target_type="chunk",
+            target_id=chunk_id,
+            metadata={
+                "model_id": record["model_id"],
+                "dimension": record["dimension"],
+            },
+        )
         return {
             "ok": True,
             "chunk": self.store.get_chunk(chunk_id),
@@ -467,10 +618,28 @@ class RagService:
                 "message": "scope must be one of: model_mismatch, stale, all",
             }
         if self.embedder is None:
+            job = self.store.create_embedding_job(
+                scope=clean_scope,
+                target_model_id=None,
+                total_chunks=0,
+            )
+            failed = self.store.finish_embedding_job(
+                job_id=str(job["job_id"]),
+                status="failed",
+                error_message=self.embedding_config_error or "embedding is not configured",
+            )
+            self._audit(
+                action="reindex_start",
+                target_type="embedding_job",
+                target_id=str(job["job_id"]),
+                status="failed",
+                metadata={"scope": clean_scope, "reason": "embedding_unconfigured"},
+            )
             return {
                 "ok": False,
                 "code": "EMBEDDING_UNCONFIGURED",
                 "message": self.embedding_config_error or "embedding is not configured",
+                "job": failed,
             }
 
         chunks = self.store.select_chunks_for_reembedding(
@@ -489,6 +658,16 @@ class RagService:
                 job_id=job_id,
                 status="completed",
             )
+            self._audit(
+                action="reindex_start",
+                target_type="embedding_job",
+                target_id=job_id,
+                metadata={
+                    "scope": clean_scope,
+                    "total_chunks": 0,
+                    "target_model_id": self.embedder.model,
+                },
+            )
             return {
                 "ok": True,
                 "job": completed,
@@ -496,50 +675,88 @@ class RagService:
                 "failed_chunks": [],
             }
 
-        self.store.start_embedding_job(job_id)
-        processed_chunk_ids: list[str] = []
-        failed_chunks: list[dict[str, str]] = []
-        for chunk in chunks:
-            chunk_id = str(chunk["chunk_id"])
-            try:
-                vector = self.embedder.embed([str(chunk["content"])])[0]
-                self.store.upsert_embedding(
-                    chunk_id=chunk_id,
-                    embedding_id=vector.embedding_id,
-                    model_id=vector.model_id,
-                    vector=vector.vector,
-                )
-                self.store.record_embedding_job_progress(
-                    job_id=job_id,
-                    succeeded=True,
-                )
-                processed_chunk_ids.append(chunk_id)
-            except Exception as exc:  # pragma: no cover - upstream errors vary
-                message = str(exc)
-                self.store.record_embedding_job_progress(
-                    job_id=job_id,
-                    succeeded=False,
-                    error_message=message,
-                )
-                failed_chunks.append({"chunk_id": chunk_id, "message": message})
-
-        if not failed_chunks:
-            status = "completed"
-        elif processed_chunk_ids:
-            status = "partial_failed"
-        else:
-            status = "failed"
-        finished = self.store.finish_embedding_job(
-            job_id=job_id,
-            status=status,
-            error_message=failed_chunks[0]["message"] if failed_chunks else None,
+        self._audit(
+            action="reindex_start",
+            target_type="embedding_job",
+            target_id=job_id,
+            metadata={
+                "scope": clean_scope,
+                "total_chunks": len(chunks),
+                "target_model_id": self.embedder.model,
+            },
         )
+        worker = threading.Thread(
+            target=self._run_embedding_job,
+            args=(job_id, chunks),
+            name=f"unirag-reindex-{job_id[:12]}",
+            daemon=True,
+        )
+        worker.start()
         return {
-            "ok": status in {"completed", "partial_failed"},
-            "job": finished,
-            "processed_chunk_ids": processed_chunk_ids,
-            "failed_chunks": failed_chunks,
+            "ok": True,
+            "queued": True,
+            "job": self.store.get_embedding_job(job_id),
+            "processed_chunk_ids": [],
+            "failed_chunks": [],
         }
+
+    def _run_embedding_job(self, job_id: str, chunks: list[dict[str, Any]]) -> None:
+        if self.embedder is None:
+            self.store.finish_embedding_job(
+                job_id=job_id,
+                status="failed",
+                error_message="embedding is not configured",
+            )
+            return
+        with self._reindex_lock:
+            self.store.start_embedding_job(job_id)
+            processed_chunk_ids: list[str] = []
+            failed_chunks: list[dict[str, str]] = []
+            for chunk in chunks:
+                chunk_id = str(chunk["chunk_id"])
+                try:
+                    vector = self.embedder.embed([str(chunk["content"])])[0]
+                    self.store.upsert_embedding(
+                        chunk_id=chunk_id,
+                        embedding_id=vector.embedding_id,
+                        model_id=vector.model_id,
+                        vector=vector.vector,
+                    )
+                    self.store.record_embedding_job_progress(
+                        job_id=job_id,
+                        succeeded=True,
+                    )
+                    processed_chunk_ids.append(chunk_id)
+                except Exception as exc:  # pragma: no cover - upstream errors vary
+                    message = str(exc)
+                    self.store.record_embedding_job_progress(
+                        job_id=job_id,
+                        succeeded=False,
+                        error_message=message,
+                    )
+                    failed_chunks.append({"chunk_id": chunk_id, "message": message})
+
+            if not failed_chunks:
+                status = "completed"
+            elif processed_chunk_ids:
+                status = "partial_failed"
+            else:
+                status = "failed"
+            self.store.finish_embedding_job(
+                job_id=job_id,
+                status=status,
+                error_message=failed_chunks[0]["message"] if failed_chunks else None,
+            )
+            self._audit(
+                action="reindex_finish",
+                target_type="embedding_job",
+                target_id=job_id,
+                status=status,
+                metadata={
+                    "processed_chunks": len(processed_chunk_ids),
+                    "failed_chunks": len(failed_chunks),
+                },
+            )
 
     def list_reindex_jobs(self, *, limit: int = 20) -> dict[str, object]:
         jobs = self.store.list_embedding_jobs(limit=limit)
@@ -697,6 +914,12 @@ class RagService:
             expected_chunk_ids=clean_expected,
             tags=clean_tags,
         )
+        self._audit(
+            action="eval_seed",
+            target_type="eval_query",
+            target_id=str(eval_query["eval_query_id"]),
+            metadata={"expected_chunk_count": len(clean_expected), "tags": clean_tags},
+        )
         return {
             "ok": True,
             "eval_query": eval_query,
@@ -758,6 +981,17 @@ class RagService:
             embedding_model=embedding_model,
             retriever=str(search["retriever_id"]),
         )
+        self._audit(
+            action="eval_run",
+            target_type="eval_run",
+            target_id=str(run["eval_run_id"]),
+            metadata={
+                "eval_query_id": str(eval_query["eval_query_id"]),
+                "retriever_id": str(search["retriever_id"]),
+                "top_k": int(search["top_k"]),
+                "recall_at_k": metrics["recall_at_k"],
+            },
+        )
         return {
             "ok": True,
             "eval_query": eval_query,
@@ -817,6 +1051,14 @@ class RagService:
 
     def list_retrieval_logs(self, *, limit: int = 50) -> dict[str, object]:
         logs = self.store.list_retrieval_logs(limit=limit)
+        return {
+            "ok": True,
+            "logs": logs,
+            "count": len(logs),
+        }
+
+    def list_audit_logs(self, *, limit: int = 50) -> dict[str, object]:
+        logs = self.store.list_audit_logs(limit=limit)
         return {
             "ok": True,
             "logs": logs,
@@ -973,4 +1215,8 @@ def build_default_rag_service(config: RagRuntimeConfig | None = None) -> RagServ
         embedder=embedder,
         embedding_config_error=embedding_config_error,
         raw_md_dir=runtime_config.raw_md_dir,
+        chunker=FixedLengthChunker(
+            chunk_size=runtime_config.chunk_size,
+            overlap=runtime_config.chunk_overlap,
+        ),
     )

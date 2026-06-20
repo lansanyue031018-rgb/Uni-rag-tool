@@ -27,6 +27,10 @@ import type {
 } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 
+const props = defineProps<{
+  section?: "ingest" | "search" | "chunks" | "reindex" | "eval";
+}>();
+
 const ingestText = ref("UniRAG local RAG admin test memory");
 const searchQuery = ref("UniRAG admin");
 const topK = ref(5);
@@ -87,6 +91,10 @@ const selectedChunkQuery = useQuery({
 const selectedChunk = computed(() => selectedChunkQuery.data.value?.chunk);
 const runtimeModules = computed(() => ragHealthQuery.data.value?.modules ?? {});
 const embeddingIndex = computed(() => ragHealthQuery.data.value?.embedding_index);
+
+function isSection(section: NonNullable<typeof props.section>): boolean {
+  return props.section === undefined || props.section === section;
+}
 
 watch(
   () => selectedChunk.value?.content,
@@ -379,6 +387,14 @@ async function deleteSelectedChunk(): Promise<void> {
         <code>{{ moduleString(runtimeModules.retrieval, "active", "semantic_search") }}</code>
       </article>
       <article class="rag-status-card">
+        <span>Chunking</span>
+        <strong>{{ moduleString(runtimeModules.chunking, "id", "fixed_length_chunker") }}</strong>
+        <code>
+          size {{ runtimeModules.chunking?.chunk_size ?? "1200" }} /
+          overlap {{ runtimeModules.chunking?.overlap ?? "120" }}
+        </code>
+      </article>
+      <article class="rag-status-card">
         <span>Dimension check</span>
         <strong>{{ embeddingIndex?.status ?? "uninitialized" }}</strong>
         <code>
@@ -398,15 +414,38 @@ async function deleteSelectedChunk(): Promise<void> {
     <div v-if="actionError" class="rag-message error">{{ actionError }}</div>
 
     <div class="rag-admin-grid">
-      <article class="rag-tool-card">
+      <article v-if="isSection('ingest')" class="rag-tool-card">
         <h3>Ingest text</h3>
         <textarea v-model="ingestText" rows="6" aria-label="Ingest text" />
         <button type="button" :disabled="isWorking" @click="ingest">
           Ingest into RAG
         </button>
+        <div v-if="chunksQuery.data.value?.chunks?.length" class="search-result-box">
+          <strong>Chunking preview</strong>
+          <span>
+            {{ moduleString(runtimeModules.chunking, "id", "fixed_length_chunker") }}
+            / size {{ runtimeModules.chunking?.chunk_size ?? "1200" }}
+            / overlap {{ runtimeModules.chunking?.overlap ?? "120" }}
+          </span>
+          <ol>
+            <li
+              v-for="chunk in (chunksQuery.data.value?.chunks ?? []).slice(0, 5)"
+              :key="chunk.chunk_id"
+            >
+              <button type="button" @click="selectChunk(chunk.chunk_id)">
+                #{{ chunk.chunk_index }} {{ chunk.content_preview }}
+              </button>
+              <small>
+                {{ chunk.chunker_id ?? "fixed_length_chunker" }}
+                / chars {{ chunk.char_count }}
+                / range {{ chunk.start_char ?? 0 }}-{{ chunk.end_char ?? chunk.char_count }}
+              </small>
+            </li>
+          </ol>
+        </div>
       </article>
 
-      <article class="rag-tool-card">
+      <article v-if="isSection('search')" class="rag-tool-card">
         <h3>Search test</h3>
         <input v-model="searchQuery" aria-label="Search query" />
         <label>
@@ -447,7 +486,7 @@ async function deleteSelectedChunk(): Promise<void> {
         </div>
       </article>
 
-      <article class="rag-tool-card">
+      <article v-if="isSection('eval')" class="rag-tool-card">
         <h3>Eval seed</h3>
         <p class="chunk-meta">
           Seed uses the current search query and selected chunk as expected result.
@@ -493,7 +532,7 @@ async function deleteSelectedChunk(): Promise<void> {
         </div>
       </article>
 
-      <article class="rag-tool-card">
+      <article v-if="isSection('reindex')" class="rag-tool-card">
         <h3>Rebuild embedding index</h3>
         <label>
           Scope
@@ -524,7 +563,7 @@ async function deleteSelectedChunk(): Promise<void> {
         </div>
       </article>
 
-      <article class="rag-tool-card retrieval-log-card">
+      <article v-if="isSection('search')" class="rag-tool-card retrieval-log-card">
         <h3>Retrieval logs</h3>
         <button type="button" :disabled="retrievalLogsQuery.isFetching.value" @click="refreshRetrievalLogs">
           Refresh logs
@@ -542,7 +581,7 @@ async function deleteSelectedChunk(): Promise<void> {
         </div>
       </article>
 
-      <article class="rag-tool-card chunk-list-card">
+      <article v-if="isSection('chunks')" class="rag-tool-card chunk-list-card">
         <h3>Chunks</h3>
         <button type="button" :disabled="chunksQuery.isFetching.value" @click="refreshChunks">
           Refresh chunks
@@ -558,19 +597,22 @@ async function deleteSelectedChunk(): Promise<void> {
             <span>{{ chunk.status }}</span>
             <strong>{{ chunk.content_preview }}</strong>
             <small>
+              {{ chunk.chunker_id ?? "fixed_length_chunker" }} /
               embedded {{ chunk.embedded_count }} / stale {{ chunk.stale_count }}
             </small>
           </button>
         </div>
       </article>
 
-      <article class="rag-tool-card chunk-editor-card">
+      <article v-if="isSection('chunks')" class="rag-tool-card chunk-editor-card">
         <h3>Chunk detail</h3>
         <p v-if="!selectedChunkId" class="empty-state">Select a chunk to edit.</p>
         <template v-else>
           <code>{{ selectedChunkId }}</code>
           <p class="chunk-meta">
             status: {{ selectedChunk?.status ?? "loading" }}
+            / chunker: {{ selectedChunk?.chunker_id ?? "fixed_length_chunker" }}
+            / range {{ selectedChunk?.start_char ?? 0 }}-{{ selectedChunk?.end_char ?? selectedChunk?.char_count ?? 0 }}
           </p>
           <textarea v-model="editContent" rows="10" aria-label="Chunk content" />
           <div class="chunk-actions">

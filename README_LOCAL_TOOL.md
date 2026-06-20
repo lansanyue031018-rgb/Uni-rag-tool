@@ -1,391 +1,135 @@
 # UniRAG 初期本地工具操作手册
 
-## Phase 08 visualization / agent resilience update
-
-This phase merges the remaining agent-connector verification with the
-visualization milestone.
-
-- Codex / Generic MCP remains the only verified live agent path for now
-- UniVA, Hermes, and OpenClaw real integrations are deferred until they are
-  needed later
-- connector registry failures are tested so they do not break `/health`,
-  `/api/modules`, or `/api/rag/health`
-- `GET /api/visualization/chunks` returns a read-only memory list with chunk,
-  document, raw message, embedding, stale, and deleted status summaries
-- `GET /api/visualization/graph` returns a minimal lineage graph:
-  `raw_message -> document -> chunk -> embedding`
-- the Vue console now includes a read-only `Memory Map` section
-- no WebUI/admin-only endpoint is exposed as a new MCP tool
-
-Quick REST checks:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8765/api/visualization/chunks
-Invoke-RestMethod http://127.0.0.1:8765/api/visualization/graph
-```
-
-The graph view is intentionally minimal. A full knowledge graph, graph editing,
-and embedding-space visualization remain later-stage work.
-
-## Phase 07 interface connector update
-
-The local console now makes the external agent boundary explicit.
-
-- `GET /api/interface/connectors` lists connector metadata:
-  `generic_mcp_connector`, `codex_desktop_mcp_connector`,
-  `rest_api_connector`, and `openclaw_mcp_connector`
-- `GET /api/interface/capabilities` maps internal RAG capabilities to MCP and
-  REST surfaces
-- MCP remains limited to the stable tools:
-  `rag_health`, `rag_ingest_message`, and `rag_search`
-- WebUI/admin-only capabilities stay out of MCP:
-  chunk edit/delete/re-embedding, embedding reindex, retrieval logs, and eval
-- the Vue console shows an Interface Gateway / Agent connectors card so you can
-  verify exposed tools and blocked admin/debug capabilities
-
-Quick REST checks:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8765/api/interface/connectors
-Invoke-RestMethod http://127.0.0.1:8765/api/interface/capabilities
-```
-
-Codex Desktop should keep using the existing MCP config block in this manual.
-After restarting Codex Desktop or opening a new session, the only expected
-UniRAG MCP tools are:
-
-```txt
-rag_health
-rag_ingest_message
-rag_search
-```
-
-Do not expose WebUI/admin-only endpoints as agent tools until authentication,
-authorization, and audit logging are added.
-
-## Phase 06 retrieval quality / eval update
-
-The local console now has a minimal retrieval-quality loop:
-
-- `/api/search/test` supports `retriever_id`: `semantic_search`,
-  `fallback_keyword_only`, and `hybrid_search`
-- `hybrid_search` combines semantic vector score with normalized keyword score
-- `GET /api/retrieval-logs` includes `retriever_id` and WebUI debug score data
-- the Vue RAG panel can switch retrieval strategies and display result scores
-- `POST /api/eval/seed` stores a query plus expected chunk ids
-- `POST /api/eval/run` runs Recall@K, MRR, and nDCG for a selected retriever
-- MCP remains unchanged: `rag_health`, `rag_ingest_message`, and `rag_search`
-  use the stable agent-facing path without WebUI debug payloads
-
-Quick REST example:
-
-```powershell
-Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/search/test `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"query":"UniRAG admin","top_k":5,"retriever_id":"hybrid_search","debug":true}'
-```
-
-## Manual full-flow smoke test
-
-Use this checklist when you want to verify the local tool by hand before using
-it from Codex Desktop or another agent.
-
-1. Prepare local config.
-
-```powershell
-Copy-Item .env.example .env -ErrorAction SilentlyContinue
-notepad .env
-```
-
-Recommended local values:
-
-```dotenv
-VECMEM_EMBEDDING_API_BASE=https://api.xiaocaseai.com/v1
-VECMEM_EMBEDDING_API_KEY=<your-key>
-VECMEM_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-8B
-VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db
-VECMEM_RAW_MD_DIR=data/raw-md
-```
-
-The launch scripts load `.env.example` first and then `.env` as local overrides.
-Do not commit `.env`.
-
-2. Start the backend and Vue console.
-
-```powershell
-.\scripts\run-local-tool.ps1
-```
-
-Open `http://127.0.0.1:5173`. The API should be available at
-`http://127.0.0.1:8765`.
-
-3. Run the console flow in the RAG panel.
-
-- Confirm backend connection and module count are visible.
-- Ingest a short message.
-- Search it with `semantic_search`, `fallback_keyword_only`, and
-  `hybrid_search`.
-- Edit the returned chunk and confirm it is marked as needing embedding.
-- Run embedding reindex for `stale`.
-- Search again and confirm the edited content is returned.
-- Seed an eval query with the expected chunk id.
-- Run eval once for `semantic_search` and once for `hybrid_search`.
-- Check recent retrieval logs and eval runs.
-
-4. Run REST checks from another PowerShell window.
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8765/health
-Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
-
-$ingest = Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/ingest/message `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"content":"UniRAG manual full flow memory about hybrid retrieval eval","source":"manual","role":"user","metadata":{"surface":"manual-rest"}}'
-
-$chunkId = $ingest.chunks[0].chunk_id
-
-Invoke-RestMethod `
-  -Uri "http://127.0.0.1:8765/api/chunks/$chunkId" `
-  -Method Patch `
-  -ContentType "application/json" `
-  -Body '{"content":"UniRAG manual full flow memory after edit, hybrid retrieval should find this chunk."}'
-
-Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/reindex/embedding `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"scope":"stale"}'
-
-Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/search/test `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"query":"hybrid retrieval full flow","top_k":5,"retriever_id":"hybrid_search","debug":true}'
-
-Invoke-RestMethod http://127.0.0.1:8765/api/retrieval-logs
-
-$seed = Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/eval/seed `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body (@{
-    query = "hybrid retrieval full flow"
-    expected_chunk_ids = @($chunkId)
-    note = "manual smoke"
-  } | ConvertTo-Json)
-
-Invoke-RestMethod `
-  -Uri http://127.0.0.1:8765/api/eval/run `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body (@{
-    query_ids = @($seed.query_id)
-    retriever_id = "hybrid_search"
-    top_k = 5
-  } | ConvertTo-Json)
-
-Invoke-RestMethod http://127.0.0.1:8765/api/eval/runs
-```
-
-Expected result:
-
-- `/health` and `/api/rag/health` return healthy JSON.
-- ingest returns at least one chunk id.
-- edit marks the chunk for re-embedding.
-- reindex creates a completed embedding job.
-- search returns the edited chunk.
-- retrieval logs include the selected `retriever_id`.
-- eval run returns Recall@K, MRR, and nDCG fields.
-
-5. Run the MCP stdio service.
-
-```powershell
-.\scripts\run-mcp-server.ps1
-```
-
-For Codex Desktop, add the `mcp_servers.unirag-rag` block shown below to
-`C:\Users\30783\.codex\config.toml`, then restart Codex Desktop or open a new
-session. After that, ask the agent to call:
-
-- `rag_health`
-- `rag_ingest_message`
-- `rag_search`
-
-MCP intentionally stays smaller than the WebUI debug surface. It should not
-return WebUI-only debug score payloads.
-
-6. Fallback behavior to expect.
-
-- With embedding config present, semantic and hybrid retrieval should use stored
-  vectors.
-- Without embedding config, ingest/search can still run through keyword
-  fallback, but semantic quality will be lower.
-- `hybrid_search` is a minimal measurable blend, not a final ranking model.
-
-## Deferred local-tool risks
-
-Keep these risks visible for later hardening:
-
-- no authentication yet; keep the API on `127.0.0.1` unless doing a temporary
-  LAN demo
-- embedding reindex runs synchronously and can block on larger data
-- SQLite schema migration is lightweight and phase-local
-- eval seed labels are manual and small-scale
-- desktop packaging is still a local-tool path, not a signed production app
-
-## Phase 05 reindex update
-
-The local console can now turn the Phase 04 `requires_reembedding` warning into
-an executable rebuild flow:
-
-- `POST /api/reindex/embedding` starts a synchronous lightweight embedding job
-- supported scopes are `stale`, `model_mismatch`, and `all`
-- `GET /api/reindex/jobs` lists recent rebuild jobs
-- `/api/rag/health` includes `pending_reembedding_count`,
-  `pending_embedding_jobs`, and `latest_reindex_job`
-- the Vue RAG panel can start a rebuild, refresh job status, and inspect recent jobs
-
-This is intentionally a local/admin REST capability. MCP remains limited to
-`rag_health`, `rag_ingest_message`, and `rag_search`.
-
-## Phase 04 runtime module update
-
-The local console now exposes the active RAG runtime modules more explicitly:
-
-- `/api/rag/health` includes `modules` and `embedding_index`
-- `openai_compatible_embedding`, `sqlite_blob_vectorstore`, `semantic_search`,
-  `fallback_keyword_only`, and `passthrough_reranker` are registered as working modules
-- embedding index health reports whether the configured model already has
-  compatible vectors or whether re-embedding is required
-- `GET /api/retrieval-logs` lists recent retrieval calls with `caller`, mode,
-  top K, reranker, fallback reason, and timestamp
-- the Vue RAG panel shows runtime module IDs, dimension-check status, and recent retrieval logs
-
-The MCP stdio surface remains intentionally unchanged:
-`rag_health`, `rag_ingest_message`, and `rag_search`.
-
-## Phase 03 formal ingest update
-
-The local tool now has a durable ingest path:
-
-- `POST /api/ingest/message` writes `raw_messages`, `documents`, and `chunks`
-- same `source + content_hash` records a new raw message but does not create a duplicate chunk
-- raw content is appended to daily markdown under `VECMEM_RAW_MD_DIR`
-- `POST /api/ingest/demo` remains available and delegates to the formal ingest service
-- the Vue RAG panel uses `/api/ingest/message`
-- MCP keeps `rag_ingest_message`, now backed by the same formal ingest service
-
-## Phase 02B RAG admin update
-
-The local tool now includes a RAG admin panel in the Vue console:
-
-- ingest text into the local RAG store
-- run retrieval tests and inspect semantic / keyword fallback mode
-- list chunks
-- open chunk details
-- edit chunk content
-- mark old embeddings stale after edits
-- manually re-embed a chunk
-- soft-delete chunks so retrieval ignores them
-
-The MCP stdio surface is intentionally unchanged for this phase:
-`rag_health`, `rag_ingest_message`, and `rag_search`.
-
-本文档面向当前阶段的本地试用包。它不是正式 Electron 桌面版，也不是生产部署版；当前目标是让本机快速启动 Vue 控制台、FastAPI 后端和 MCP stdio 服务。
+本文面向当前本地个人使用版本。它不是正式公网服务，也不是已签名发布的桌面安装包。默认只建议绑定 `127.0.0.1` 使用。
 
 ## 当前能力
 
-- Vue3 控制台：查看模块注册表、模块分类、后端连接状态。
-- FastAPI 后端：`/health`、`/api/modules`、`/api/rag/health`、`/api/ingest/message`、`/api/ingest/demo`、`/api/search/test`。
-- RAG 最小纵切：文本入库、OpenAI-compatible embedding、SQLite BLOB 向量存储、语义召回、keyword fallback、直通 rerank 节点。
-- MCP stdio：`rag_health`、`rag_ingest_message`、`rag_search`。
+- FastAPI Console API：健康检查、模块注册、RAG 入库、检索测试、Chunk 管理、Reindex、Eval、Memory Map、Interface/MCP、审计日志。
+- Vue3 + Vite 控制台：按分区查看系统总览、RAG 入库、检索测试、Chunk 管理、Reindex 任务、Eval 评估、Memory Map、Interface/MCP、操作日志。
+- RAG 流程：`raw_message -> document -> fixed_length_chunker -> chunks -> embedding -> SQLite BLOB vector store -> retrieval -> passthrough reranker`。
+- MCP stdio：只暴露 `rag_health`、`rag_ingest_message`、`rag_search`，不暴露 WebUI/admin 能力。
+- 本地数据：SQLite 数据库默认 `data/sqlite/rag-demo.db`，原始 Markdown 默认 `data/raw-md/YYYY-MM-DD.md`。
 
-当前还不支持正式的 chunk 编辑、删除、re-embedding 管理、认证登录、审计日志和 Electron 安装包。
-
-## 电脑需要先安装
+## 环境要求
 
 - Python 3.11 或更新版本。
 - Node.js 20 或更新版本，包含 `npm`。
-- 可访问 embedding 上游的网络环境。
+- 如需语义召回，需要能访问 OpenAI-compatible embedding 上游。
 
-## 快速启动网页控制台
+## 配置文件
 
-在项目根目录打开 PowerShell：
-
-```powershell
-.\scripts\run-local-tool.ps1
-```
-
-脚本会：
-
-1. 检查 Python、Node.js、npm。
-2. 安装 Python 依赖：`vecmem/requirements.txt`。
-3. 如果前端 `node_modules` 不存在，执行 `npm ci`。
-4. 启动 FastAPI：`http://127.0.0.1:8765`。
-5. 启动 Vite 控制台：`http://127.0.0.1:5173`。
-6. 自动打开浏览器。
-
-停止时回到 PowerShell 窗口按 Enter。
-
-## 配置 embedding
-
-不要把真实 key 写进仓库或 ZIP 包。推荐把根目录 `.env.example` 复制为本地 `.env`，然后只在 `.env` 里填真实 key：
+首次使用：
 
 ```powershell
 Copy-Item .env.example .env
 notepad .env
 ```
 
-启动脚本会自动加载根目录 `.env.example` 作为默认值，再加载 `.env` 作为本机覆盖值。当前进程已经设置的环境变量优先级最高，不会被文件覆盖。
+`.env.example` 会作为默认值，`.env` 作为本机覆盖值。不要提交 `.env`，也不要把真实 key 写进仓库或 ZIP 包。
 
-如果 `.env` 里不配置 embedding key，系统仍可启动；入库不生成向量，检索会走 keyword fallback。
-
-默认 SQLite 数据库位置：
-
-```txt
-data/sqlite/rag-demo.db
-```
-
-如需改位置：
+常用配置：
 
 ```dotenv
-VECMEM_RAG_DB_PATH=D:\unirag-data\rag-demo.db
-VECMEM_RAW_MD_DIR=D:\unirag-data\raw-md
+VECMEM_EMBEDDING_API_BASE=https://example.test/v1
+VECMEM_EMBEDDING_API_KEY=<your-key>
+VECMEM_EMBEDDING_MODEL=<embedding-model>
+VECMEM_EMBEDDING_TIMEOUT_SECONDS=30
+VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db
+VECMEM_RAW_MD_DIR=data/raw-md
+VECMEM_CHUNK_SIZE=1200
+VECMEM_CHUNK_OVERLAP=120
 ```
+
+如果不配置 embedding key，系统仍可启动，检索会走 keyword fallback，语义质量会下降。
+
+## 启动和关闭
+
+在项目根目录运行：
+
+```powershell
+.\scripts\run-local-tool.ps1
+```
+
+默认地址：
+
+- Web 控制台：`http://127.0.0.1:5173`
+- Console API：`http://127.0.0.1:8765`
+
+关闭方式：
+
+```powershell
+.\scripts\stop-local-tool.ps1
+```
+
+停止脚本会检查端口 `8765` 和 `5173` 的监听进程，并尽量校验命令行属于 UniRAG 后再停止。预览模式：
+
+```powershell
+.\scripts\stop-local-tool.ps1 -WhatIfOnly
+```
+
+临时内网展示可以启动时改 `-HostAddress 0.0.0.0`，但当前版本没有认证/授权/rate limit，不要暴露公网。
+
+## WebUI 手工全流程测试
+
+1. 打开 `http://127.0.0.1:5173`。
+2. 在“系统总览”确认模块注册表加载成功，能看到 `fixed_length_chunker`、`openai_compatible_embedding`、`sqlite_blob_vectorstore`、`hybrid_search` 等模块。
+3. 在“RAG 入库”输入一段长文本，确认显示 chunking 模块、chunk_size、overlap、分块数量和 chunk 预览。
+4. 在“检索测试”分别测试 `semantic_search`、`fallback_keyword_only`、`hybrid_search`。
+5. 在“Chunk 管理”选择 chunk，测试编辑、软删除、单条重新向量化。
+6. 在“Reindex 任务”启动 `stale` 或 `all` 重建，确认任务从 `pending/running` 变为 `completed` 或 `failed`。
+7. 在“Eval 评估”用当前 query 和选中 chunk 创建 seed，再运行评估，确认 Recall@K、MRR、nDCG。
+8. 在“Memory Map”查看 `raw_message -> document -> chunk -> embedding` 血缘。
+9. 在“Interface / MCP”确认 agent-facing tools 仍只有 `rag_health`、`rag_ingest_message`、`rag_search`。
+10. 在“操作日志”确认入库、编辑、删除、reindex、eval 等 admin 操作已记录。
 
 ## REST 快速测试
 
-启动网页控制台后，可在另一个 PowerShell 里测试：
-
 ```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+Invoke-RestMethod http://127.0.0.1:8765/api/modules
 Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
 
-Invoke-RestMethod `
+$long = "UniRAG fixed length chunking smoke. " * 120
+$ingest = Invoke-RestMethod `
   -Uri http://127.0.0.1:8765/api/ingest/message `
   -Method Post `
   -ContentType "application/json" `
-  -Body '{"content":"UniRAG local tool test memory","source":"manual","role":"user","metadata":{"surface":"manual-rest"}}'
+  -Body (@{
+    content = $long
+    source = "manual-rest"
+    role = "user"
+    metadata = @{ surface = "manual-rest" }
+  } | ConvertTo-Json -Depth 5)
+
+Invoke-RestMethod http://127.0.0.1:8765/api/chunks
 
 Invoke-RestMethod `
   -Uri http://127.0.0.1:8765/api/search/test `
   -Method Post `
   -ContentType "application/json" `
-  -Body '{"query":"UniRAG 测试","top_k":3}'
+  -Body '{"query":"fixed length chunking smoke","top_k":5,"retriever_id":"hybrid_search","debug":true}'
+
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/reindex/embedding `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"scope":"all"}'
+
+Invoke-RestMethod http://127.0.0.1:8765/api/reindex/jobs
+Invoke-RestMethod http://127.0.0.1:8765/api/audit/logs
+Invoke-RestMethod http://127.0.0.1:8765/api/visualization/chunks
+Invoke-RestMethod http://127.0.0.1:8765/api/visualization/graph
 ```
 
-## 启动 MCP 服务
+## MCP 使用
 
-在项目根目录运行：
+本地运行：
 
 ```powershell
 .\scripts\run-mcp-server.ps1
 ```
 
-Codex Desktop 的 `C:\Users\30783\.codex\config.toml` 可加入：
+Codex Desktop 配置示例：
 
 ```toml
 [mcp_servers.unirag-rag]
@@ -400,46 +144,66 @@ tool_timeout_sec = 90
 [mcp_servers.unirag-rag.env]
 VECMEM_RAG_DB_PATH = "E:/Codexprogram/workspace4-unirag/data/sqlite/rag-demo.db"
 VECMEM_RAW_MD_DIR = "E:/Codexprogram/workspace4-unirag/data/raw-md"
-VECMEM_EMBEDDING_API_BASE = "https://api.xiaocaseai.com/v1"
+VECMEM_CHUNK_SIZE = "1200"
+VECMEM_CHUNK_OVERLAP = "120"
+VECMEM_EMBEDDING_API_BASE = "https://example.test/v1"
 VECMEM_EMBEDDING_API_KEY = "<your-key>"
-VECMEM_EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-8B"
+VECMEM_EMBEDDING_MODEL = "<embedding-model>"
 ```
 
-保存后重启 Codex Desktop 或新开会话。
+重启 Codex Desktop 或开启新会话后，预期只看到：
 
-## 哪些不是项目跑起来的运行文件
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
 
-这些文件或目录通常不需要放进初期工具包：
-
-- `.git/`：Git 版本库数据。
-- `.worktrees/`、`worktrees/`：本地派生工作树。
-- `.env`、`.env.*`：本地密钥和私有配置。
-- `node_modules/`：前端依赖缓存，可由 `npm ci` 重建。
-- `apps/console-web/dist/`：前端构建产物，可由 `npm run build` 重建。
-- `__pycache__/`、`.pytest_cache/`、`.mypy_cache/`、`.ruff_cache/`：测试和解释器缓存。
-- `.venv/`、`venv/`：本地 Python 虚拟环境。
-- `data/`、`*.db`、`*.db-wal`、`*.db-shm`：本地运行数据和 SQLite 数据库；是否备份取决于你是否要带走已有 RAG 记忆。
-- `vecmem/tests/`、`apps/console-web/src/**/*.test.ts`、`apps/console-web/src/test/`：测试文件，运行工具不需要。
-- `specs/`、`templates/`、`BOOTSTRAP.md`、`AGENTS.md`、`agent.md`、`skill.md`、`docs/plans/`：开发规划和交接文件，运行工具不需要。
-
-本次 ZIP 包会保留运行源码、依赖清单、启动脚本和这份手册，不包含密钥、数据库、依赖缓存和 Git 历史。
-
-## 打包
-
-在项目根目录运行：
+## 本地工具 ZIP 打包
 
 ```powershell
 .\scripts\package-local-tool.ps1
 ```
 
-默认输出到当前用户的下载目录，文件名类似：
+默认输出到当前用户“下载”目录，ZIP 不包含 `.env`、SQLite 数据库、`node_modules`、`dist`、Git 历史和本地缓存。
 
-```txt
-UniRAG-local-tool-20260617-223000.zip
+## Electron 打包准备
+
+当前已加入最小 Electron 壳和 unsigned 本地打包配置，署名元数据为 `lansanyue`。
+
+检查配置：
+
+```powershell
+cd apps/console-web
+npm run desktop:check
 ```
 
-解压后进入目录，按本文档的“快速启动网页控制台”运行即可。
+目录打包 dry run：
 
-## 安全边界
+```powershell
+npm run desktop:pack
+```
 
-当前 Phase 02A 尚未加入认证。只建议本机 `127.0.0.1` 使用。临时内网展示可以把脚本参数改为 `-HostAddress 0.0.0.0`，但必须用系统防火墙限制访问，不要暴露到公网。
+正式签名、macOS notarization、Windows 证书、最终安装包分发由你在最后打包阶段执行。详细说明见 `docs/desktop-packaging.md`。
+
+## 不建议放进初期运行包的内容
+
+- `.git/`、`.worktrees/`、`worktrees/`
+- `.env`、`.env.*`，但保留 `.env.example`
+- `node_modules/`
+- `apps/console-web/dist/`
+- `apps/console-web/release/`
+- `__pycache__/`、`.pytest_cache/`、`.mypy_cache/`、`.ruff_cache/`
+- `.venv/`、`venv/`
+- `data/`、`*.db`、`*.db-wal`、`*.db-shm`
+- 测试文件和开发交接文件，除非你明确要带上开发上下文
+
+## 残余风险
+
+- 仍无认证/授权/rate limit：仅限本机个人使用，临时内网展示需限制网络访问。
+- 数据备份/恢复暂未做：长期使用前应规划导出、备份和恢复。
+- audit log 已有，但不是防篡改审计系统。
+- migration 已版本化，但仍是 SQLite 本地轻量迁移，不是企业级迁移治理。
+- reindex 已后台化，但还没有 cancel/pause/retry UI。
+- Memory Map 是最小 lineage，不是完整知识图谱。
+- Electron 目前是打包准备，未做真实代码签名、macOS 公证和自动更新。

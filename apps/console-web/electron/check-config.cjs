@@ -1,0 +1,44 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+
+const required = [
+  ["main", "electron/main.cjs"],
+  ["author", "lansanyue"],
+  ["build.appId", "com.lansanyue.unirag"],
+  ["build.productName", "UniRAG Local Tool"],
+];
+
+function get(obj, dotted) {
+  return dotted.split(".").reduce((value, key) => value && value[key], obj);
+}
+
+const failures = [];
+for (const [key, expected] of required) {
+  const actual = get(pkg, key);
+  if (actual !== expected) {
+    failures.push(`${key}: expected ${expected}, got ${actual}`);
+  }
+}
+
+for (const relativePath of ["electron/main.cjs", "electron/preload.cjs"]) {
+  if (!fs.existsSync(path.join(root, relativePath))) {
+    failures.push(`missing ${relativePath}`);
+  }
+}
+
+if (!pkg.devDependencies?.electron || !pkg.devDependencies?.["electron-builder"]) {
+  failures.push("electron and electron-builder must be devDependencies");
+}
+
+if (failures.length > 0) {
+  console.error("Electron packaging config check failed:");
+  for (const failure of failures) {
+    console.error(`- ${failure}`);
+  }
+  process.exit(1);
+}
+
+console.log("Electron packaging config is ready for unsigned local builds.");
