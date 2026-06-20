@@ -9,6 +9,10 @@ const required = [
   ["author", "lansanyue"],
   ["build.appId", "com.lansanyue.unirag"],
   ["build.productName", "UniRAG Local Tool"],
+  ["build.icon", "build/icon.png"],
+  ["build.win.icon", "build/icon.ico"],
+  ["build.nsis.installerIcon", "build/icon.ico"],
+  ["build.nsis.uninstallerIcon", "build/icon.ico"],
 ];
 
 function get(obj, dotted) {
@@ -27,6 +31,8 @@ for (const relativePath of [
   "electron/main.cjs",
   "electron/preload.cjs",
   "electron/backend-manager.cjs",
+  "build/icon.png",
+  "build/icon.ico",
 ]) {
   if (!fs.existsSync(path.join(root, relativePath))) {
     failures.push(`missing ${relativePath}`);

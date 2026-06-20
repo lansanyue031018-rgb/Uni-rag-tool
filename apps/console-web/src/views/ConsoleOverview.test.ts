@@ -498,6 +498,10 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("runtime config");
     expect(wrapper.text()).toContain("Source file:");
     expect(wrapper.text()).toContain("VECMEM_CHUNK_SIZE");
+    expect(wrapper.findAll(".config-field input")).toHaveLength(2);
+    expect(wrapper.findAll(".config-field input").some((input) =>
+      String((input.element as HTMLInputElement).value).includes("runtime.env"),
+    )).toBe(false);
 
     await wrapper.find('input[placeholder=""]').setValue("1400");
     await wrapper.find(".config-actions .el-button").trigger("click");
