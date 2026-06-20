@@ -7,6 +7,7 @@ const { spawn } = require("node:child_process");
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 8765;
 const DEFAULT_HEALTH_TIMEOUT_SECONDS = 30;
+const USER_RUNTIME_ENV_RELATIVE_PATH = path.join("config", "runtime.env");
 
 function parseEnvContent(content) {
   const values = {};
@@ -38,16 +39,60 @@ function parseEnvContent(content) {
   return values;
 }
 
-function readEnvFile(rootDir) {
+function serializeEnv(values) {
+  return `${Object.entries(values)
+    .map(([name, value]) => `${name}=${String(value ?? "")}`)
+    .join("\n")}\n`;
+}
+
+function readEnvFile(rootDir, runtimeEnvPath) {
   const envPath = path.join(rootDir, ".env");
   const examplePath = path.join(rootDir, ".env.example");
-  const selectedPath = fs.existsSync(envPath) ? envPath : examplePath;
+  const selectedPath =
+    runtimeEnvPath && fs.existsSync(runtimeEnvPath)
+      ? runtimeEnvPath
+      : fs.existsSync(envPath)
+        ? envPath
+        : examplePath;
   if (!fs.existsSync(selectedPath)) {
     return { path: selectedPath, values: {} };
   }
   return {
     path: selectedPath,
     values: parseEnvContent(fs.readFileSync(selectedPath, "utf8")),
+  };
+}
+
+function ensureRuntimeLayout(options, backendRoot) {
+  const userDataDir = options.userDataDir || backendRoot;
+  const configDir = path.join(userDataDir, "config");
+  const dataDir = path.join(userDataDir, "data");
+  const logDir = path.join(userDataDir, "logs");
+  const runtimeEnvPath = path.join(userDataDir, USER_RUNTIME_ENV_RELATIVE_PATH);
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.mkdirSync(path.join(dataDir, "sqlite"), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, "raw-md"), { recursive: true });
+  fs.mkdirSync(logDir, { recursive: true });
+
+  if (options.isPackaged && !fs.existsSync(runtimeEnvPath)) {
+    const examplePath = path.join(backendRoot, ".env.example");
+    const exampleValues = fs.existsSync(examplePath)
+      ? parseEnvContent(fs.readFileSync(examplePath, "utf8"))
+      : {};
+    const defaults = {
+      ...exampleValues,
+      VECMEM_RAG_DB_PATH: path.join(dataDir, "sqlite", "rag-demo.db"),
+      VECMEM_RAW_MD_DIR: path.join(dataDir, "raw-md"),
+    };
+    fs.writeFileSync(runtimeEnvPath, serializeEnv(defaults), "utf8");
+  }
+
+  return {
+    configDir,
+    dataDir,
+    logDir,
+    runtimeEnvPath: options.isPackaged ? runtimeEnvPath : undefined,
+    userDataDir,
   };
 }
 
@@ -60,7 +105,8 @@ function resolveBackendRoot(options) {
 
 function resolveConfig(options) {
   const backendRoot = resolveBackendRoot(options);
-  const envFile = readEnvFile(backendRoot);
+  const layout = ensureRuntimeLayout(options, backendRoot);
+  const envFile = readEnvFile(backendRoot, layout.runtimeEnvPath);
   const inheritedEnv = options.env || process.env;
   const env = { ...inheritedEnv };
 
@@ -83,8 +129,15 @@ function resolveConfig(options) {
       DEFAULT_HEALTH_TIMEOUT_SECONDS,
   );
 
-  normalizeRelativePath(env, "VECMEM_RAG_DB_PATH", backendRoot);
-  normalizeRelativePath(env, "VECMEM_RAW_MD_DIR", backendRoot);
+  const runtimePathRoot = options.isPackaged ? layout.userDataDir : backendRoot;
+  normalizeRelativePath(env, "VECMEM_RAG_DB_PATH", runtimePathRoot);
+  normalizeRelativePath(env, "VECMEM_RAW_MD_DIR", runtimePathRoot);
+  if (layout.runtimeEnvPath) {
+    env.VECMEM_RUNTIME_CONFIG_PATH = layout.runtimeEnvPath;
+  }
+  env.UNIRAG_USER_DATA_DIR = layout.userDataDir;
+  env.UNIRAG_DATA_DIR = layout.dataDir;
+  env.UNIRAG_LOG_DIR = layout.logDir;
 
   return {
     backendRoot,
@@ -94,6 +147,7 @@ function resolveConfig(options) {
     healthTimeoutMs: Math.max(1, healthTimeoutSeconds) * 1000,
     healthUrl,
     host,
+    layout,
     port,
     pythonExecutable,
   };
@@ -282,6 +336,7 @@ async function waitForReady(healthUrl, timeoutMs, getChild) {
 
 module.exports = {
   createBackendManager,
+  ensureRuntimeLayout,
   isUniRagHealthPayload,
   parseEnvContent,
   readEnvFile,

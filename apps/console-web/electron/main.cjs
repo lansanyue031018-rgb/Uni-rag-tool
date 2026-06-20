@@ -103,12 +103,14 @@ function createErrorWindow(error) {
 }
 
 app.whenReady().then(async () => {
+  const userDataDir = process.env.UNIRAG_USER_DATA_DIR || app.getPath("userData");
   backendManager = createBackendManager({
     electronDir: __dirname,
     env: process.env,
     isPackaged: app.isPackaged,
-    logDir: path.join(app.getPath("userData"), "logs"),
+    logDir: path.join(userDataDir, "logs"),
     resourcesPath: process.resourcesPath,
+    userDataDir,
   });
   try {
     const backendResult = await backendManager.ensureStarted();

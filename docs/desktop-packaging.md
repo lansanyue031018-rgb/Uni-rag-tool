@@ -27,7 +27,7 @@
 
 启动桌面端时，Electron 会先处理本地后端：
 
-1. 读取打包资源目录或源码根目录下的 `.env`；没有 `.env` 时回退 `.env.example`。
+1. 打包态优先读取用户数据目录下的 `config/runtime.env`；首次运行会从打包资源里的 `.env.example` 生成该文件。
 2. 检查 `http://127.0.0.1:8765/health`。
 3. 如果已有健康的 UniRAG 后端，则复用该进程。
 4. 如果端口被其他服务占用，则显示错误页，不误杀进程。
@@ -45,6 +45,52 @@ python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
 ```dotenv
 UNIRAG_PYTHON_EXECUTABLE=C:\Path\To\python.exe
 ```
+
+## 安装目录与用户数据目录
+
+安装目录只放程序和只读系统资源：
+
+```txt
+<install-dir>/
+  UniRAG Local Tool.exe
+  resources/
+    app.asar
+    backend/
+      vecmem/
+      migrations/
+      .env.example
+```
+
+运行时配置、数据库、Markdown 和日志放在用户数据目录。Windows 默认：
+
+```txt
+%APPDATA%\UniRAG Local Tool\
+  config/
+    runtime.env
+  data/
+    sqlite/rag-demo.db
+    raw-md/YYYY-MM-DD.md
+  logs/
+    backend.log
+```
+
+如果需要自定义用户数据根目录，可以设置：
+
+```dotenv
+UNIRAG_USER_DATA_DIR=D:\UniRAGData
+```
+
+此时结构变为：
+
+```txt
+D:\UniRAGData\
+  config/runtime.env
+  data/sqlite/rag-demo.db
+  data/raw-md/
+  logs/backend.log
+```
+
+`runtime.env` 用于保存 embedding API base、key、model、chunk 参数和数据目录。敏感 key 不进入 exe、asar、zip 或 installer。
 
 ## 检查命令
 

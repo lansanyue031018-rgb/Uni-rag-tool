@@ -217,11 +217,14 @@ npm run desktop:pack
 - 如果端口被其他服务占用，则显示错误页，不会误杀进程。
 - 退出桌面端时，只关闭 Electron 自己启动的 Python 后端。
 - 后端日志写入 Electron `userData/logs/backend.log`。
+- 打包态首次运行会在 `%APPDATA%\UniRAG Local Tool\config\runtime.env` 生成用户配置文件，embedding key 等敏感配置写这里，不进入 exe。
+- 默认数据库和原始 Markdown 位于 `%APPDATA%\UniRAG Local Tool\data\`；可通过 `UNIRAG_USER_DATA_DIR` 改到自定义目录。
 
 桌面端仍依赖本机已有 Python 和 Python 依赖。若 `python` 不在 PATH，可在 `.env` 中设置：
 
 ```dotenv
 UNIRAG_PYTHON_EXECUTABLE=C:\Path\To\python.exe
+UNIRAG_USER_DATA_DIR=D:\UniRAGData
 ```
 
 正式签名、macOS notarization、Windows 证书、最终安装包分发仍放到最后打包阶段处理；Windows 签名流程可后续参考 `E:\Codexprogram\workspace5-APG`。

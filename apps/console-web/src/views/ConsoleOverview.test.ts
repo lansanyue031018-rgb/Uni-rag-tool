@@ -60,6 +60,39 @@ const modulesPayload = {
   active_modules: {},
 };
 
+const runtimeConfigPayload = {
+  ok: true,
+  runtime_config_path: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/config/runtime.env",
+  writable: true,
+  user_data_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool",
+  data_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/data",
+  log_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/logs",
+  fields: [
+    {
+      name: "VECMEM_CHUNK_SIZE",
+      label: "Chunk Size",
+      module_ids: ["fixed_length_chunker"],
+      type: "number",
+      value: "1200",
+      has_value: true,
+      source: "runtime_env",
+      restart_required: true,
+      reindex_required: true,
+    },
+    {
+      name: "VECMEM_CHUNK_OVERLAP",
+      label: "Chunk Overlap",
+      module_ids: ["fixed_length_chunker"],
+      type: "number",
+      value: "120",
+      has_value: true,
+      source: "runtime_env",
+      restart_required: true,
+      reindex_required: true,
+    },
+  ],
+};
+
 const interfaceConnectorsPayload = {
   ok: true,
   active_connector: "generic_mcp_connector",
@@ -370,6 +403,9 @@ function stubConsoleFetch(): void {
       if (url.endsWith("/api/modules")) {
         return Promise.resolve(jsonResponse(modulesPayload));
       }
+      if (url.endsWith("/api/runtime/config")) {
+        return Promise.resolve(jsonResponse(runtimeConfigPayload));
+      }
       if (url.endsWith("/api/interface/connectors")) {
         return Promise.resolve(jsonResponse(interfaceConnectorsPayload));
       }
@@ -444,6 +480,10 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
     expect(wrapper.text()).toContain("fixed_length_chunker");
 
+    await wrapper.findAll("button.module-action")[1].trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("VECMEM_CHUNK_SIZE");
+
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("RAG admin panel");
@@ -502,6 +542,7 @@ describe("ConsoleOverview", () => {
       .fn()
       .mockResolvedValueOnce(jsonResponse(healthPayload))
       .mockResolvedValueOnce(jsonResponse(modulesPayload))
+      .mockResolvedValueOnce(jsonResponse(runtimeConfigPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
       .mockResolvedValueOnce(jsonResponse(visualizationChunksPayload))

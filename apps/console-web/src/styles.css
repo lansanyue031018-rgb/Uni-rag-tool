@@ -564,6 +564,51 @@ code {
   background: #f0f2ed;
 }
 
+.config-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.config-field {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px 4px 12px 4px;
+  background: #fff;
+}
+
+.config-field span {
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.config-field input {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fbfbf8;
+}
+
+.config-field small,
+.config-actions span {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.config-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
 .offline-panel {
   margin-top: 40px;
   padding: 28px;
