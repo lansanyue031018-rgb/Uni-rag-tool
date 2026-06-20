@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any, Callable, TextIO
+from typing import Any, BinaryIO, Callable
 
 from veccore.rag.service import RagService, build_default_rag_service
 
@@ -116,59 +116,54 @@ class McpStdioServer:
         raise ValueError(f"unknown tool: {name}")
 
 
-def _read_content_length_message(stream: TextIO, first_line: str) -> JSON | None:
+def _read_content_length_message(stream: BinaryIO, first_line: bytes) -> JSON | None:
     headers = [first_line]
     while True:
         line = stream.readline()
-        if line == "":
+        if line == b"":
             return None
-        if line in ("\r\n", "\n"):
+        if line in (b"\r\n", b"\n"):
             break
         headers.append(line)
     content_length = 0
     for header in headers:
-        name, _, value = header.partition(":")
+        name, _, value = header.decode("ascii", errors="replace").partition(":")
         if name.lower() == "content-length":
             content_length = int(value.strip())
     if content_length <= 0:
         return None
     raw = stream.read(content_length)
-    return json.loads(raw)
+    return json.loads(raw.decode("utf-8"))
 
 
-def read_message(stream: TextIO) -> JSON | None:
+def read_message(stream: BinaryIO) -> JSON | None:
     first_line = stream.readline()
-    if first_line == "":
+    if first_line == b"":
         return None
-    if first_line.lower().startswith("content-length:"):
+    if first_line.lower().startswith(b"content-length:"):
         return _read_content_length_message(stream, first_line)
     if not first_line.strip():
         return None
-    return json.loads(first_line)
+    return json.loads(first_line.decode("utf-8"))
 
 
-def write_message(stream: TextIO, payload: JSON) -> None:
+def write_message(stream: BinaryIO, payload: JSON) -> None:
     raw = json.dumps(payload, ensure_ascii=False)
     encoded = raw.encode("utf-8")
     framed = f"Content-Length: {len(encoded)}\r\n\r\n".encode("ascii") + encoded
-    buffer = getattr(stream, "buffer", None)
-    if buffer is not None:
-        buffer.write(framed)
-        buffer.flush()
-        return
-    stream.write(framed.decode("utf-8"))
+    stream.write(framed)
     stream.flush()
 
 
 def main() -> None:
     server = McpStdioServer()
     while True:
-        message = read_message(sys.stdin)
+        message = read_message(sys.stdin.buffer)
         if message is None:
             break
         response = server.handle(message)
         if response is not None:
-            write_message(sys.stdout, response)
+            write_message(sys.stdout.buffer, response)
 
 
 if __name__ == "__main__":
