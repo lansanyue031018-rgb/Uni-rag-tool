@@ -42,11 +42,26 @@ const requiredResources = [
   "../../vecmem",
   "../../migrations",
   "../../.env.example",
+  "../../scripts",
 ];
 for (const from of requiredResources) {
   if (!resources.some((resource) => resource.from === from)) {
     failures.push(`missing extraResources entry: ${from}`);
   }
+}
+
+const scriptsResource = resources.find((resource) => resource.from === "../../scripts");
+for (const scriptName of ["load-env.ps1", "run-mcp-server.ps1"]) {
+  if (!scriptsResource?.filter?.includes(scriptName)) {
+    failures.push(`missing packaged MCP script: ${scriptName}`);
+  }
+}
+
+if (pkg.build?.nsis?.oneClick !== false) {
+  failures.push("build.nsis.oneClick must be false for installer directory selection");
+}
+if (pkg.build?.nsis?.allowToChangeInstallationDirectory !== true) {
+  failures.push("build.nsis.allowToChangeInstallationDirectory must be true");
 }
 
 if (failures.length > 0) {

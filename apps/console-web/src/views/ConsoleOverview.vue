@@ -40,6 +40,7 @@ type SectionId =
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
 const selectedConfigModule = ref<ModuleInfo | null>(null);
+const isConfigDialogOpen = ref(false);
 const configDraft = ref<Record<string, string>>({});
 const configSaveMessage = ref("");
 const ragSection = computed(() =>
@@ -169,6 +170,12 @@ const selectedConfigFields = computed<RuntimeConfigField[]>(() => {
   );
 });
 
+const selectedConfigTitle = computed(() =>
+  selectedConfigModule.value
+    ? `${selectedConfigModule.value.name} runtime config`
+    : "Runtime config",
+);
+
 function categoryLabel(category: string): string {
   return categoryLabels[category] ?? category;
 }
@@ -191,6 +198,7 @@ function lineageLabel(item: VisualizationChunkItem): string {
 
 function openModuleConfig(module: ModuleInfo): void {
   selectedConfigModule.value = module;
+  isConfigDialogOpen.value = true;
   configSaveMessage.value = "";
   configDraft.value = Object.fromEntries(
     (runtimeConfigQuery.data.value?.fields ?? [])
@@ -400,55 +408,74 @@ function retryAll(): void {
           </div>
         </section>
 
-        <section
-          v-if="activeSection === 'overview' && selectedConfigModule"
-          class="module-section"
+        <div
+          v-if="isConfigDialogOpen && selectedConfigModule"
+          class="config-modal-backdrop"
+          role="presentation"
+          @click.self="isConfigDialogOpen = false"
         >
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">RUNTIME CONFIG</span>
-              <h2>{{ selectedConfigModule.name }} config</h2>
+          <section
+            class="config-modal"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="selectedConfigTitle"
+          >
+            <div class="section-heading">
+              <div>
+                <span class="eyebrow">RUNTIME CONFIG</span>
+                <h2>{{ selectedConfigTitle }}</h2>
+                <p>
+                  Source file:
+                  <code>{{ runtimeConfigQuery.data.value?.runtime_config_path ?? "read only process env" }}</code>
+                </p>
+              </div>
+              <button
+                class="modal-close-button"
+                type="button"
+                aria-label="Close runtime config"
+                @click="isConfigDialogOpen = false"
+              >
+                x
+              </button>
             </div>
-            <span class="module-summary">
-              {{ runtimeConfigQuery.data.value?.runtime_config_path ?? "read only" }}
-            </span>
-          </div>
 
-          <p v-if="selectedConfigFields.length === 0" class="empty-state">
-            This module has no editable runtime config yet.
-          </p>
+            <p v-if="selectedConfigFields.length === 0" class="empty-state">
+              This module has no editable runtime config yet.
+            </p>
 
-          <div v-else class="config-editor-grid">
-            <label
-              v-for="field in selectedConfigFields"
-              :key="field.name"
-              class="config-field"
-            >
-              <span>{{ field.label }}</span>
-              <input
-                :type="field.type === 'password' ? 'password' : 'text'"
-                :placeholder="field.sensitive && field.has_value ? field.value : ''"
-                :value="configDraft[field.name] ?? ''"
-                @input="updateConfigDraft(field.name, $event)"
-              />
-              <small>
-                {{ field.name }} / {{ field.source }}
-                <template v-if="field.reindex_required"> / reindex may be required</template>
-              </small>
-            </label>
-          </div>
+            <div v-else class="config-editor-grid">
+              <label
+                v-for="field in selectedConfigFields"
+                :key="field.name"
+                class="config-field"
+              >
+                <span>{{ field.label }}</span>
+                <input
+                  :type="field.type === 'password' ? 'password' : 'text'"
+                  :placeholder="field.sensitive && field.has_value ? field.value : ''"
+                  :value="configDraft[field.name] ?? ''"
+                  @input="updateConfigDraft(field.name, $event)"
+                />
+                <small>
+                  {{ field.name }} / source: {{ field.source }}
+                  <template v-if="field.reindex_required"> / reindex may be required</template>
+                </small>
+              </label>
+            </div>
 
-          <div class="config-actions">
-            <ElButton
-              type="primary"
-              :disabled="!runtimeConfigQuery.data.value?.writable"
-              @click="saveModuleConfig"
-            >
-              Save runtime config
-            </ElButton>
-            <span>{{ configSaveMessage }}</span>
-          </div>
-        </section>
+            <div class="config-actions">
+              <ElButton
+                type="primary"
+                :disabled="!runtimeConfigQuery.data.value?.writable"
+                @click="saveModuleConfig"
+              >
+                Save runtime config
+              </ElButton>
+              <ElButton @click="isConfigDialogOpen = false">Close</ElButton>
+              <span>{{ configSaveMessage }}</span>
+            </div>
+          </section>
+        </div>
 
         <RagDebugPanel v-if="ragSection" :section="ragSection" />
 

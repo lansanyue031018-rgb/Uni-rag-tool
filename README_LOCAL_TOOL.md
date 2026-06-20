@@ -86,6 +86,16 @@ MCP 和 Web/Electron 不是同一个入口。
 
 Agent 正式接入时，建议让 Agent 按需启动 MCP stdio 服务，也就是配置 `run-mcp-server.ps1`。这个路径不需要先打开 Web 控制台，也不需要启动 Electron exe。
 
+`run-mcp-server.ps1` 现在会优先复用桌面端同一套用户运行时配置：
+
+```txt
+%APPDATA%\UniRAG Local Tool\config\runtime.env
+%APPDATA%\UniRAG Local Tool\data\sqlite\rag-demo.db
+%APPDATA%\UniRAG Local Tool\data\raw-md
+```
+
+如果 `runtime.env` 不存在，脚本会从安装目录或源码目录中的 `.env.example` 自动生成，并把 SQLite 和 raw-md 默认指向用户数据目录。这样 Agent 通过 MCP 写入的 raw message、chunk、embedding 和 audit/retrieval 记录，可以在控制台前端实时查看。
+
 本地手动启动 MCP：
 
 ```powershell
@@ -138,6 +148,15 @@ VECMEM_EMBEDDING_MODEL = "<embedding-model>"
 VECMEM_RAG_DB_PATH = "C:/Users/<你的用户名>/AppData/Roaming/UniRAG Local Tool/data/sqlite/rag-demo.db"
 VECMEM_RAW_MD_DIR = "C:/Users/<你的用户名>/AppData/Roaming/UniRAG Local Tool/data/raw-md"
 ```
+
+打包安装后，MCP 脚本也会被安装到应用安装目录的资源目录中：
+
+```txt
+<应用安装目录>\resources\backend\scripts\run-mcp-server.ps1
+<应用安装目录>\resources\backend\scripts\load-env.ps1
+```
+
+某些 Agent 如果只能通过脚本启动 MCP 子进程，可以直接配置上述安装路径。脚本会自动找到同一个用户数据目录；如果需要改数据根目录，可在 Agent 配置或系统环境变量中设置 `UNIRAG_USER_DATA_DIR`。
 
 ## 桌面端命令
 
@@ -204,6 +223,14 @@ npm run desktop:installer
 apps/console-web/release/
 ```
 
+当前 NSIS 安装包配置为非 one-click 安装，允许选择应用安装目录。per-machine 安装时默认位置通常是：
+
+```txt
+C:\Program Files\UniRAG Local Tool
+```
+
+portable 产物仍用于免安装测试。
+
 直接运行 electron-builder：
 
 ```powershell
@@ -239,6 +266,8 @@ npm run desktop:dist
 ```dotenv
 UNIRAG_USER_DATA_DIR=D:\UniRAGData
 ```
+
+如果只想自定义向量库或 Markdown 数据位置，也可以在系统总览的模块配置弹窗里修改 `VECMEM_RAG_DB_PATH` 和 `VECMEM_RAW_MD_DIR`，保存后重启桌面端或 MCP 子进程生效。
 
 如果 `python` 不在 PATH，可以设置：
 
@@ -329,4 +358,3 @@ Invoke-RestMethod http://127.0.0.1:8765/api/visualization/graph
 - reindex 已后台化，但还没有 cancel/pause/retry UI。
 - Memory Map 是最小 lineage，不是完整知识图谱。
 - Electron 已能托管本地 FastAPI 后端，但仍未做真实代码签名、macOS 公证、自动更新和内置 Python runtime。
-

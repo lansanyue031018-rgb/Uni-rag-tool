@@ -51,6 +51,14 @@
       {
         "from": "../../.env.example",
         "to": "backend/.env.example"
+      },
+      {
+        "from": "../../scripts",
+        "to": "backend/scripts",
+        "filter": [
+          "load-env.ps1",
+          "run-mcp-server.ps1"
+        ]
       }
     ],
     "directories": {
@@ -62,6 +70,14 @@
         "portable"
       ],
       "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "UniRAG Local Tool"
     },
     "mac": {
       "target": [

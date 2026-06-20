@@ -386,6 +386,8 @@ const auditLogsPayload = {
   ],
 };
 
+const runtimeConfigPatchSpy = vi.fn();
+
 function jsonResponse(payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
     status: 200,
@@ -394,9 +396,20 @@ function jsonResponse(payload: unknown): Response {
 }
 
 function stubConsoleFetch(): void {
+  runtimeConfigPatchSpy.mockReset();
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/runtime/config") && init?.method === "PATCH") {
+        runtimeConfigPatchSpy(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          jsonResponse({
+            ...runtimeConfigPayload,
+            restart_required: true,
+            message: "Runtime config saved. Restart the desktop backend to apply changes.",
+          }),
+        );
+      }
       if (url.endsWith("/health")) {
         return Promise.resolve(jsonResponse(healthPayload));
       }
@@ -482,7 +495,20 @@ describe("ConsoleOverview", () => {
 
     await wrapper.findAll("button.module-action")[1].trigger("click");
     await flushPromises();
+    expect(wrapper.text()).toContain("runtime config");
+    expect(wrapper.text()).toContain("Source file:");
     expect(wrapper.text()).toContain("VECMEM_CHUNK_SIZE");
+
+    await wrapper.find('input[placeholder=""]').setValue("1400");
+    await wrapper.find(".config-actions .el-button").trigger("click");
+    await flushPromises();
+    expect(runtimeConfigPatchSpy).toHaveBeenCalledWith({
+      values: {
+        VECMEM_CHUNK_SIZE: "1400",
+        VECMEM_CHUNK_OVERLAP: "120",
+      },
+    });
+    expect(wrapper.text()).toContain("Config saved.");
 
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
