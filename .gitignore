@@ -18,6 +18,24 @@ dist/
 coverage/
 release/
 
+# Test and debug artifacts
+test-results/
+playwright-report/
+vitest-results/
+pytest-results/
+junit.xml
+*.junit.xml
+*.trace
+*.trace.zip
+*.har
+*.log
+*.tmp
+*.temp
+
+# Local planning and handoff drafts
+docs/plans/
+templates/phase-handoff*.md
+
 # Local runtime data
 *.db
 *.db-wal
