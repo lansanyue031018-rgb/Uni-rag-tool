@@ -26,13 +26,13 @@ test("parseEnvContent handles comments, export, and quotes", () => {
   assert.deepEqual(
     parseEnvContent(`
       # comment
-      export VECMEM_CHUNK_SIZE=1200
-      VECMEM_EMBEDDING_MODEL="Qwen/Qwen3-Embedding-8B"
+      export VECCORE_CHUNK_SIZE=1200
+      VECCORE_EMBEDDING_MODEL="Qwen/Qwen3-Embedding-8B"
       INVALID LINE
     `),
     {
-      VECMEM_CHUNK_SIZE: "1200",
-      VECMEM_EMBEDDING_MODEL: "Qwen/Qwen3-Embedding-8B",
+      VECCORE_CHUNK_SIZE: "1200",
+      VECCORE_EMBEDDING_MODEL: "Qwen/Qwen3-Embedding-8B",
     },
   );
 });
@@ -65,15 +65,15 @@ test("resolveConfig normalizes local data paths", () => {
   const config = resolveConfig({
     electronDir,
     env: {
-      VECMEM_RAG_DB_PATH: "data/sqlite/test.db",
-      VECMEM_RAW_MD_DIR: "data/raw-md",
+      VECCORE_RAG_DB_PATH: "data/sqlite/test.db",
+      VECCORE_RAW_MD_DIR: "data/raw-md",
     },
     isPackaged: false,
     resourcesPath: "unused",
   });
   assert.equal(config.baseUrl, "http://127.0.0.1:8765");
-  assert.equal(path.isAbsolute(config.env.VECMEM_RAG_DB_PATH), true);
-  assert.equal(path.isAbsolute(config.env.VECMEM_RAW_MD_DIR), true);
+  assert.equal(path.isAbsolute(config.env.VECCORE_RAG_DB_PATH), true);
+  assert.equal(path.isAbsolute(config.env.VECCORE_RAW_MD_DIR), true);
 });
 
 test("ensureRuntimeLayout creates packaged user runtime env", () => {
@@ -83,7 +83,7 @@ test("ensureRuntimeLayout creates packaged user runtime env", () => {
   fs.mkdirSync(backendRoot, { recursive: true });
   fs.writeFileSync(
     path.join(backendRoot, ".env.example"),
-    "VECMEM_RAG_DB_PATH=data/sqlite/rag-demo.db\nVECMEM_RAW_MD_DIR=data/raw-md\n",
+    "VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db\nVECCORE_RAW_MD_DIR=data/raw-md\n",
     "utf8",
   );
 
@@ -91,8 +91,8 @@ test("ensureRuntimeLayout creates packaged user runtime env", () => {
 
   assert.equal(fs.existsSync(layout.runtimeEnvPath), true);
   const content = fs.readFileSync(layout.runtimeEnvPath, "utf8");
-  assert.match(content, /VECMEM_RAG_DB_PATH=.*rag-demo\.db/);
-  assert.match(content, /VECMEM_RAW_MD_DIR=.*raw-md/);
+  assert.match(content, /VECCORE_RAG_DB_PATH=.*rag-demo\.db/);
+  assert.match(content, /VECCORE_RAW_MD_DIR=.*raw-md/);
 });
 
 test("resolveConfig resolves packaged relative data paths under userData", () => {
@@ -103,7 +103,7 @@ test("resolveConfig resolves packaged relative data paths under userData", () =>
   fs.mkdirSync(path.join(userDataDir, "config"), { recursive: true });
   fs.writeFileSync(
     path.join(userDataDir, "config", "runtime.env"),
-    "VECMEM_RAG_DB_PATH=data/sqlite/custom.db\nVECMEM_RAW_MD_DIR=data/raw-md\n",
+    "VECCORE_RAG_DB_PATH=data/sqlite/custom.db\nVECCORE_RAW_MD_DIR=data/raw-md\n",
     "utf8",
   );
 
@@ -116,10 +116,10 @@ test("resolveConfig resolves packaged relative data paths under userData", () =>
   });
 
   assert.equal(
-    config.env.VECMEM_RAG_DB_PATH,
+    config.env.VECCORE_RAG_DB_PATH,
     path.join(userDataDir, "data", "sqlite", "custom.db"),
   );
-  assert.equal(config.env.VECMEM_RAW_MD_DIR, path.join(userDataDir, "data", "raw-md"));
+  assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(userDataDir, "data", "raw-md"));
 });
 
 test("isUniRagHealthPayload identifies console API health", () => {

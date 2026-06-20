@@ -45,8 +45,8 @@ if (!pkg.devDependencies?.electron || !pkg.devDependencies?.["electron-builder"]
 
 const resources = pkg.build?.extraResources || [];
 const requiredResources = [
-  "../../vecmem",
-  "../../migrations",
+  "../../veccore",
+  "../../database/migrations",
   "../../.env.example",
   "../../scripts",
 ];

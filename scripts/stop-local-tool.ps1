@@ -37,8 +37,8 @@ function Test-UniRagProcess {
     return (
         $command -like "*$Root*" -or
         $command -like "*$normalizedRoot*" -or
-        $command -like "*vecmem.console_api.app*" -or
-        $command -like "*vecmem.console_api*" -or
+        $command -like "*veccore.console_api.app*" -or
+        $command -like "*veccore.console_api*" -or
         ($ProcessInfo.Port -eq $WebPort -and $command -like "*vite*")
     )
 }

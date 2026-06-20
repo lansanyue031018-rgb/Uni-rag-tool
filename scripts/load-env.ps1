@@ -9,14 +9,14 @@ $ExamplePath = Join-Path $Root ".env.example"
 
 $ProtectedNames = @{}
 foreach ($Name in @(
-    "VECMEM_EMBEDDING_API_BASE",
-    "VECMEM_EMBEDDING_API_KEY",
-    "VECMEM_EMBEDDING_MODEL",
-    "VECMEM_EMBEDDING_TIMEOUT_SECONDS",
-    "VECMEM_RAG_DB_PATH",
-    "VECMEM_RAW_MD_DIR",
-    "VECMEM_CHUNK_SIZE",
-    "VECMEM_CHUNK_OVERLAP"
+    "VECCORE_EMBEDDING_API_BASE",
+    "VECCORE_EMBEDDING_API_KEY",
+    "VECCORE_EMBEDDING_MODEL",
+    "VECCORE_EMBEDDING_TIMEOUT_SECONDS",
+    "VECCORE_RAG_DB_PATH",
+    "VECCORE_RAW_MD_DIR",
+    "VECCORE_CHUNK_SIZE",
+    "VECCORE_CHUNK_OVERLAP"
 )) {
     if ([Environment]::GetEnvironmentVariable($Name, "Process")) {
         $ProtectedNames[$Name] = $true
@@ -72,19 +72,19 @@ if ($RuntimeEnvPath) {
     Import-EnvFile -Path $RuntimeEnvPath
 }
 
-$DbPath = [Environment]::GetEnvironmentVariable("VECMEM_RAG_DB_PATH", "Process")
+$DbPath = [Environment]::GetEnvironmentVariable("VECCORE_RAG_DB_PATH", "Process")
 if ($DbPath -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
     [Environment]::SetEnvironmentVariable(
-        "VECMEM_RAG_DB_PATH",
+        "VECCORE_RAG_DB_PATH",
         (Join-Path $PathRoot $DbPath),
         "Process"
     )
 }
 
-$RawMdDir = [Environment]::GetEnvironmentVariable("VECMEM_RAW_MD_DIR", "Process")
+$RawMdDir = [Environment]::GetEnvironmentVariable("VECCORE_RAW_MD_DIR", "Process")
 if ($RawMdDir -and -not [System.IO.Path]::IsPathRooted($RawMdDir)) {
     [Environment]::SetEnvironmentVariable(
-        "VECMEM_RAW_MD_DIR",
+        "VECCORE_RAW_MD_DIR",
         (Join-Path $PathRoot $RawMdDir),
         "Process"
     )

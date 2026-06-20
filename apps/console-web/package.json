@@ -37,8 +37,8 @@
     ],
     "extraResources": [
       {
-        "from": "../../vecmem",
-        "to": "backend/vecmem",
+        "from": "../../veccore",
+        "to": "backend/veccore",
         "filter": [
           "**/*",
           "!**/__pycache__/**",
@@ -47,8 +47,8 @@
         ]
       },
       {
-        "from": "../../migrations",
-        "to": "backend/migrations",
+        "from": "../../database/migrations",
+        "to": "backend/database/migrations",
         "filter": [
           "**/*"
         ]

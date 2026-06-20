@@ -69,7 +69,7 @@ const runtimeConfigPayload = {
   log_dir: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/logs",
   fields: [
     {
-      name: "VECMEM_CHUNK_SIZE",
+      name: "VECCORE_CHUNK_SIZE",
       label: "Chunk Size",
       module_ids: ["fixed_length_chunker"],
       type: "number",
@@ -80,7 +80,7 @@ const runtimeConfigPayload = {
       reindex_required: true,
     },
     {
-      name: "VECMEM_CHUNK_OVERLAP",
+      name: "VECCORE_CHUNK_OVERLAP",
       label: "Chunk Overlap",
       module_ids: ["fixed_length_chunker"],
       type: "number",
@@ -117,7 +117,7 @@ const interfaceConnectorsPayload = {
         debug_search: false,
         eval: false,
       },
-      config_hint: ["python -m vecmem.interface_gateway.mcp_stdio_server"],
+      config_hint: ["python -m veccore.interface_gateway.mcp_stdio_server"],
       response_policy: { on_unavailable: "return_message" },
     },
     {
@@ -497,7 +497,7 @@ describe("ConsoleOverview", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("runtime config");
     expect(wrapper.text()).toContain("Source file:");
-    expect(wrapper.text()).toContain("VECMEM_CHUNK_SIZE");
+    expect(wrapper.text()).toContain("VECCORE_CHUNK_SIZE");
     expect(wrapper.findAll(".config-field input")).toHaveLength(2);
     expect(wrapper.findAll(".config-field input").some((input) =>
       String((input.element as HTMLInputElement).value).includes("runtime.env"),
@@ -508,8 +508,8 @@ describe("ConsoleOverview", () => {
     await flushPromises();
     expect(runtimeConfigPatchSpy).toHaveBeenCalledWith({
       values: {
-        VECMEM_CHUNK_SIZE: "1400",
-        VECMEM_CHUNK_OVERLAP: "120",
+        VECCORE_CHUNK_SIZE: "1400",
+        VECCORE_CHUNK_OVERLAP: "120",
       },
     });
     expect(wrapper.text()).toContain("Config saved.");

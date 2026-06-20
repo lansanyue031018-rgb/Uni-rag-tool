@@ -81,8 +81,8 @@ function ensureRuntimeLayout(options, backendRoot) {
       : {};
     const defaults = {
       ...exampleValues,
-      VECMEM_RAG_DB_PATH: path.join(dataDir, "sqlite", "rag-demo.db"),
-      VECMEM_RAW_MD_DIR: path.join(dataDir, "raw-md"),
+      VECCORE_RAG_DB_PATH: path.join(dataDir, "sqlite", "rag-demo.db"),
+      VECCORE_RAW_MD_DIR: path.join(dataDir, "raw-md"),
     };
     fs.writeFileSync(runtimeEnvPath, serializeEnv(defaults), "utf8");
   }
@@ -122,7 +122,7 @@ function resolveConfig(options) {
   const healthUrl = `${baseUrl.replace(/\/+$/, "")}/health`;
   const pythonExecutable =
     env.UNIRAG_PYTHON_EXECUTABLE ||
-    env.VECMEM_DESKTOP_PYTHON_EXECUTABLE ||
+    env.VECCORE_DESKTOP_PYTHON_EXECUTABLE ||
     "python";
   const healthTimeoutSeconds = Number(
     env.UNIRAG_BACKEND_HEALTH_TIMEOUT_SECONDS ||
@@ -130,10 +130,10 @@ function resolveConfig(options) {
   );
 
   const runtimePathRoot = options.isPackaged ? layout.userDataDir : backendRoot;
-  normalizeRelativePath(env, "VECMEM_RAG_DB_PATH", runtimePathRoot);
-  normalizeRelativePath(env, "VECMEM_RAW_MD_DIR", runtimePathRoot);
+  normalizeRelativePath(env, "VECCORE_RAG_DB_PATH", runtimePathRoot);
+  normalizeRelativePath(env, "VECCORE_RAW_MD_DIR", runtimePathRoot);
   if (layout.runtimeEnvPath) {
-    env.VECMEM_RUNTIME_CONFIG_PATH = layout.runtimeEnvPath;
+    env.VECCORE_RUNTIME_CONFIG_PATH = layout.runtimeEnvPath;
   }
   env.UNIRAG_USER_DATA_DIR = layout.userDataDir;
   env.UNIRAG_DATA_DIR = layout.dataDir;
@@ -240,7 +240,7 @@ function createBackendManager(options) {
       );
     }
 
-    if (!fs.existsSync(path.join(config.backendRoot, "vecmem"))) {
+    if (!fs.existsSync(path.join(config.backendRoot, "veccore"))) {
       throw new Error(`Backend source not found: ${config.backendRoot}`);
     }
 
@@ -255,7 +255,7 @@ function createBackendManager(options) {
       [
         "-m",
         "uvicorn",
-        "vecmem.console_api.app:app",
+        "veccore.console_api.app:app",
         "--host",
         config.host,
         "--port",

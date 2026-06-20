@@ -22,24 +22,24 @@ function Require-Command {
 Require-Command python
 Require-Command npm
 
-if (-not $env:VECMEM_RAG_DB_PATH) {
-    $env:VECMEM_RAG_DB_PATH = $DefaultDbPath
+if (-not $env:VECCORE_RAG_DB_PATH) {
+    $env:VECCORE_RAG_DB_PATH = $DefaultDbPath
 }
-if (-not $env:VECMEM_RAW_MD_DIR) {
-    $env:VECMEM_RAW_MD_DIR = (Join-Path $Root "data\raw-md")
+if (-not $env:VECCORE_RAW_MD_DIR) {
+    $env:VECCORE_RAW_MD_DIR = (Join-Path $Root "data\raw-md")
 }
-if (-not $env:VECMEM_CHUNK_SIZE) {
-    $env:VECMEM_CHUNK_SIZE = "1200"
+if (-not $env:VECCORE_CHUNK_SIZE) {
+    $env:VECCORE_CHUNK_SIZE = "1200"
 }
-if (-not $env:VECMEM_CHUNK_OVERLAP) {
-    $env:VECMEM_CHUNK_OVERLAP = "120"
+if (-not $env:VECCORE_CHUNK_OVERLAP) {
+    $env:VECCORE_CHUNK_OVERLAP = "120"
 }
 
-New-Item -ItemType Directory -Force -Path (Split-Path $env:VECMEM_RAG_DB_PATH) | Out-Null
-New-Item -ItemType Directory -Force -Path $env:VECMEM_RAW_MD_DIR | Out-Null
+New-Item -ItemType Directory -Force -Path (Split-Path $env:VECCORE_RAG_DB_PATH) | Out-Null
+New-Item -ItemType Directory -Force -Path $env:VECCORE_RAW_MD_DIR | Out-Null
 
 if (-not $SkipInstall) {
-    python -m pip install -r (Join-Path $Root "vecmem\requirements.txt")
+    python -m pip install -r (Join-Path $Root "veccore\requirements.txt")
     if (-not (Test-Path (Join-Path $WebRoot "node_modules"))) {
         Push-Location $WebRoot
         try {
@@ -50,7 +50,7 @@ if (-not $SkipInstall) {
     }
 }
 
-if (-not ($env:VECMEM_EMBEDDING_API_BASE -and $env:VECMEM_EMBEDDING_API_KEY -and $env:VECMEM_EMBEDDING_MODEL)) {
+if (-not ($env:VECCORE_EMBEDDING_API_BASE -and $env:VECCORE_EMBEDDING_API_KEY -and $env:VECCORE_EMBEDDING_MODEL)) {
     Write-Host "Embedding env vars are incomplete; semantic retrieval will fall back to keyword search." -ForegroundColor Yellow
 }
 
@@ -60,16 +60,16 @@ $WebBase = "http://${HostAddress}:$WebPort"
 $BackendJob = Start-Job -Name "unirag-api" -ScriptBlock {
     param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $RawMdDirValue, $ChunkSizeValue, $ChunkOverlapValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
     Set-Location $RootPath
-    $env:VECMEM_RAG_DB_PATH = $DbPathValue
-    $env:VECMEM_RAW_MD_DIR = $RawMdDirValue
-    $env:VECMEM_CHUNK_SIZE = $ChunkSizeValue
-    $env:VECMEM_CHUNK_OVERLAP = $ChunkOverlapValue
-    $env:VECMEM_EMBEDDING_API_BASE = $EmbeddingApiBase
-    $env:VECMEM_EMBEDDING_API_KEY = $EmbeddingApiKey
-    $env:VECMEM_EMBEDDING_MODEL = $EmbeddingModel
-    $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS = $EmbeddingTimeoutSeconds
-    python -m uvicorn vecmem.console_api.app:app --host $HostAddressValue --port $ApiPortValue
-} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECMEM_RAG_DB_PATH, $env:VECMEM_RAW_MD_DIR, $env:VECMEM_CHUNK_SIZE, $env:VECMEM_CHUNK_OVERLAP, $env:VECMEM_EMBEDDING_API_BASE, $env:VECMEM_EMBEDDING_API_KEY, $env:VECMEM_EMBEDDING_MODEL, $env:VECMEM_EMBEDDING_TIMEOUT_SECONDS
+    $env:VECCORE_RAG_DB_PATH = $DbPathValue
+    $env:VECCORE_RAW_MD_DIR = $RawMdDirValue
+    $env:VECCORE_CHUNK_SIZE = $ChunkSizeValue
+    $env:VECCORE_CHUNK_OVERLAP = $ChunkOverlapValue
+    $env:VECCORE_EMBEDDING_API_BASE = $EmbeddingApiBase
+    $env:VECCORE_EMBEDDING_API_KEY = $EmbeddingApiKey
+    $env:VECCORE_EMBEDDING_MODEL = $EmbeddingModel
+    $env:VECCORE_EMBEDDING_TIMEOUT_SECONDS = $EmbeddingTimeoutSeconds
+    python -m uvicorn veccore.console_api.app:app --host $HostAddressValue --port $ApiPortValue
+} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECCORE_RAG_DB_PATH, $env:VECCORE_RAW_MD_DIR, $env:VECCORE_CHUNK_SIZE, $env:VECCORE_CHUNK_OVERLAP, $env:VECCORE_EMBEDDING_API_BASE, $env:VECCORE_EMBEDDING_API_KEY, $env:VECCORE_EMBEDDING_MODEL, $env:VECCORE_EMBEDDING_TIMEOUT_SECONDS
 
 try {
     $Ready = $false
@@ -97,7 +97,7 @@ try {
     Write-Host "UniRAG local tool is running:"
     Write-Host "  API: $ApiBase"
     Write-Host "  Web: $WebBase"
-    Write-Host "  DB : $env:VECMEM_RAG_DB_PATH"
+    Write-Host "  DB : $env:VECCORE_RAG_DB_PATH"
     Write-Host ""
     Start-Process $WebBase
     Read-Host "Press Enter to stop UniRAG"

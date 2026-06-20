@@ -45,11 +45,11 @@ function backendErrorHtml(error) {
   <body>
     <main>
       <h1>UniRAG 后端启动失败</h1>
-      <p>Electron 已启动，但本地 FastAPI 后端没有就绪。</p>
+      <p>Electron 已启动，但本�?FastAPI 后端没有就绪�?/p>
       <pre>${message}</pre>
-      <p>可先在项目根目录手动验证：</p>
-      <code>python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765</code>
-      <p>后端日志位于 Electron userData 目录下的 <code>logs/backend.log</code>。</p>
+      <p>可先在项目根目录手动验证�?/p>
+      <code>python -m uvicorn veccore.console_api.app:app --host 127.0.0.1 --port 8765</code>
+      <p>后端日志位于 Electron userData 目录下的 <code>logs/backend.log</code>�?/p>
     </main>
   </body>
 </html>`;

@@ -19,7 +19,7 @@ main-process or packaging code.
 Start the backend from the repository root:
 
 ```powershell
-python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+python -m uvicorn veccore.console_api.app:app --host 127.0.0.1 --port 8765
 ```
 
 Start the frontend in another terminal:
