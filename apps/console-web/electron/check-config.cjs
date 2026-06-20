@@ -23,7 +23,11 @@ for (const [key, expected] of required) {
   }
 }
 
-for (const relativePath of ["electron/main.cjs", "electron/preload.cjs"]) {
+for (const relativePath of [
+  "electron/main.cjs",
+  "electron/preload.cjs",
+  "electron/backend-manager.cjs",
+]) {
   if (!fs.existsSync(path.join(root, relativePath))) {
     failures.push(`missing ${relativePath}`);
   }
@@ -31,6 +35,18 @@ for (const relativePath of ["electron/main.cjs", "electron/preload.cjs"]) {
 
 if (!pkg.devDependencies?.electron || !pkg.devDependencies?.["electron-builder"]) {
   failures.push("electron and electron-builder must be devDependencies");
+}
+
+const resources = pkg.build?.extraResources || [];
+const requiredResources = [
+  "../../vecmem",
+  "../../migrations",
+  "../../.env.example",
+];
+for (const from of requiredResources) {
+  if (!resources.some((resource) => resource.from === from)) {
+    failures.push(`missing extraResources entry: ${from}`);
+  }
 }
 
 if (failures.length > 0) {

@@ -1,6 +1,6 @@
 # UniRAG Electron 打包准备说明
 
-当前阶段只做打包准备和 unsigned dry run，不做真实代码签名、不生成最终发布安装包。
+当前阶段支持 unsigned 本地打包验证，并已让 Electron 主进程托管本地 Python FastAPI 后端。真实代码签名、macOS notarization 和最终安装包分发仍放到后续发布阶段。
 
 ## 当前配置
 
@@ -9,10 +9,12 @@
 - `productName`: `UniRAG Local Tool`
 - `appId`: `com.lansanyue.unirag`
 - `author`: `lansanyue`
-- `copyright`: `Copyright © 2026 lansanyue`
+- `copyright`: `Copyright (c) 2026 lansanyue`
 - Electron 主进程：`apps/console-web/electron/main.cjs`
 - Electron preload：`apps/console-web/electron/preload.cjs`
+- Electron 后端管理器：`apps/console-web/electron/backend-manager.cjs`
 - 默认 API：`http://127.0.0.1:8765`
+- 打包资源：`vecmem/`、`migrations/`、`.env.example`
 
 安全默认值：
 
@@ -21,6 +23,29 @@
 - `sandbox=true`
 - 外部链接使用系统浏览器打开
 
+## Electron 后端托管
+
+启动桌面端时，Electron 会先处理本地后端：
+
+1. 读取打包资源目录或源码根目录下的 `.env`；没有 `.env` 时回退 `.env.example`。
+2. 检查 `http://127.0.0.1:8765/health`。
+3. 如果已有健康的 UniRAG 后端，则复用该进程。
+4. 如果端口被其他服务占用，则显示错误页，不误杀进程。
+5. 如果端口空闲，则启动：
+
+```powershell
+python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765
+```
+
+6. 等待 `/health` ready 后加载 Vue Console。
+7. 退出 Electron 时，只关闭 Electron 自己启动的 Python 后端。
+
+后端日志写入 Electron `userData/logs/backend.log`。如果 `python` 不在 PATH，可在 `.env` 中设置：
+
+```dotenv
+UNIRAG_PYTHON_EXECUTABLE=C:\Path\To\python.exe
+```
+
 ## 检查命令
 
 ```powershell
@@ -28,7 +53,7 @@ cd apps/console-web
 npm run desktop:check
 ```
 
-这个命令只检查配置和关键文件，不打包。
+这个命令会检查 Electron 配置、后端资源配置和后端管理器单元测试，不打包。
 
 ## unsigned 目录打包
 
@@ -43,7 +68,7 @@ npm run desktop:pack
 apps/console-web/release/win-unpacked/
 ```
 
-该目录是本机 unsigned 验证产物，不是最终分发包。
+该目录是本机 unsigned 验证产物，不是最终分发包。可以直接启动 `win-unpacked/UniRAG Local Tool.exe` 验证是否自动拉起后端。
 
 ## 正式 Windows 发布还需要
 
@@ -51,7 +76,8 @@ apps/console-web/release/win-unpacked/
 - electron-builder 的 `win.certificateFile` 或 CI 签名配置。
 - 决定产物类型：NSIS 安装包、portable、MSI。
 - 验证 SmartScreen、杀毒软件误报和安装目录权限。
-- 如果要把 Python FastAPI 后端一起打包，需要另行设计后端可执行文件、启动/停止、日志和数据目录。
+- 若要脱离本机 Python 环境，需要后续把 FastAPI 后端做成 PyInstaller 可执行文件或 portable Python bundle。
+- Windows 签名流程可后续参考 `E:\Codexprogram\workspace5-APG`。
 
 ## 正式 macOS 发布还需要
 
@@ -64,10 +90,7 @@ apps/console-web/release/win-unpacked/
 
 ## 当前边界
 
-当前 Electron 壳只负责打开 Vue 控制台。FastAPI 后端仍按本地工具方式独立启动：
-
-```powershell
-.\scripts\run-local-tool.ps1
-```
-
-后续如果要做真正桌面一体化，需要让 Electron 主进程托管后端启动、健康检查、关闭、日志目录和数据目录迁移。
+- Electron 已能启动/复用/关闭本地 FastAPI 后端。
+- 当前仍依赖用户电脑已有 Python 和项目 Python 依赖。
+- 当前没有真实签名证书、notarization、自动更新和正式图标。
+- 当前不做认证/授权/rate limit，仍建议只绑定 `127.0.0.1` 个人使用。

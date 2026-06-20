@@ -208,6 +208,9 @@ function retryAll(): void {
       <div class="sidebar-footer">
         <span class="eyebrow">运行环境</span>
         <strong>{{ runtimeConfig.runtime === "electron" ? "Desktop" : "Browser" }}</strong>
+        <span v-if="runtimeConfig.runtime === 'electron'">
+          backend: {{ runtimeConfig.backendMode }}
+        </span>
         <code>{{ endpointLabel }}</code>
       </div>
     </aside>

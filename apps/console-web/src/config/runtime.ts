@@ -18,5 +18,6 @@ export const runtimeConfig = {
     desktopApiBaseUrl: window.uniragDesktop?.apiBaseUrl,
     envApiBaseUrl: import.meta.env.VITE_API_BASE_URL,
   }),
+  backendMode: window.uniragDesktop?.backendMode ?? "unknown",
   runtime: window.uniragDesktop ? "electron" : "browser",
 } as const;

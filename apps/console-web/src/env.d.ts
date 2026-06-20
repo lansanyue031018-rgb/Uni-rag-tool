@@ -11,6 +11,7 @@ interface ImportMeta {
 
 interface UniRagDesktopBridge {
   apiBaseUrl?: string;
+  backendMode?: "reused" | "started" | "unknown";
   platform?: "windows" | "macos" | "linux";
 }
 

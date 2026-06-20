@@ -206,4 +206,22 @@ npm run desktop:pack
 - migration 已版本化，但仍是 SQLite 本地轻量迁移，不是企业级迁移治理。
 - reindex 已后台化，但还没有 cancel/pause/retry UI。
 - Memory Map 是最小 lineage，不是完整知识图谱。
-- Electron 目前是打包准备，未做真实代码签名、macOS 公证和自动更新。
+- Electron 已能托管本地 FastAPI 后端，但仍未做真实代码签名、macOS 公证、自动更新和内置 Python runtime。
+
+## Electron 桌面端托管后端
+
+打包后的 `apps/console-web/release/win-unpacked/UniRAG Local Tool.exe` 会自动处理 FastAPI 后端：
+
+- 如果 `127.0.0.1:8765` 已有健康的 UniRAG 后端，则直接复用。
+- 如果端口空闲，则 Electron 启动 `python -m uvicorn vecmem.console_api.app:app --host 127.0.0.1 --port 8765`。
+- 如果端口被其他服务占用，则显示错误页，不会误杀进程。
+- 退出桌面端时，只关闭 Electron 自己启动的 Python 后端。
+- 后端日志写入 Electron `userData/logs/backend.log`。
+
+桌面端仍依赖本机已有 Python 和 Python 依赖。若 `python` 不在 PATH，可在 `.env` 中设置：
+
+```dotenv
+UNIRAG_PYTHON_EXECUTABLE=C:\Path\To\python.exe
+```
+
+正式签名、macOS notarization、Windows 证书、最终安装包分发仍放到最后打包阶段处理；Windows 签名流程可后续参考 `E:\Codexprogram\workspace5-APG`。
