@@ -306,7 +306,85 @@ Invoke-RestMethod `
 - `.venv/`、`venv/`
 - `data/`、`*.db`、`*.db-wal`、`*.db-shm`
 
-## 10. 残余风险
+## 10. 后续阶段与 Graph RAG 规划
+
+当前普通 RAG 主链路已经具备本地个人工具的最小闭环。下一阶段建议进入“逐步增加模块”的阶段，但优先级应按可验证闭环推进，而不是一次性堆所有模块：
+
+1. 先补模块注册与 WebUI 占位：让新增模块能在系统总览中看到状态、配置入口和 coming soon/experimental 标记。
+2. 再做单模块最小实现：每次只让一个模块具备 API、WebUI、测试和降级路径。
+3. 最后再让 MCP 或其他 Agent connector 暴露稳定能力；未稳定前不要默认开放给 Agent。
+
+建议后续模块顺序：
+
+- Graph RAG store / graph extractor / structured graph importer。
+- Graph vector retrieval 与 graph_knowledge_view。
+- 更正式的 reranker 模块。
+- 数据备份/恢复、认证授权、rate limit 等发布级能力。
+
+### Graph RAG 与普通 RAG 的边界
+
+普通 RAG 与 Graph RAG 应该是两条相关但独立的数据链路。
+
+普通 RAG 当前链路：
+
+```txt
+raw_message -> document -> fixed_length_chunker -> chunks -> chunk embedding -> SQLite RAG DB -> retrieval
+```
+
+Graph RAG 后续链路：
+
+```txt
+raw text/document/table
+  -> graph_semantic_segmenter 或 structured_graph_importer
+  -> graph_extractor_llm
+  -> graph_nodes / graph_edges
+  -> node embeddings / edge embeddings / optional triple embeddings
+  -> Graph RAG DB -> graph retrieval
+```
+
+Graph RAG 不应直接复用普通 RAG 的 `chunks` / `embeddings` 作为最终图结构。建议使用单独存储文件，例如：
+
+```txt
+%APPDATA%\UniRAG Local Tool\data\sqlite\graph-rag.db
+```
+
+Graph RAG 最小存储应包含：
+
+- `graph_nodes`：实体、概念、事件、主题等节点。
+- `graph_edges`：主体、客体、关系类型、证据文本、置信度。
+- `graph_node_embeddings`：节点名称、别名、描述的向量。
+- `graph_edge_embeddings`：边关系、证据句、边描述的向量。
+- `graph_triple_embeddings`：`subject - predicate - object` 三元组整体向量，可选。
+- `graph_import_jobs` 和 `graph_retrieval_logs`：导入、抽取、检索记录。
+
+普通 RAG 的 chunk 可以作为 Graph RAG 节点/边的证据来源引用，例如保存 `raw_message_id`、`document_id`、`chunk_id`，但这只是追溯关系，不代表两个系统共用同一张 embedding 表。
+
+### Graph RAG 入库方式
+
+Graph RAG 至少支持两种入口：
+
+1. LLM 语义抽取：对自然语言调用大模型 API，抽取主体、客体、关系、属性、事件和证据句，再写入节点和边。这个模型是抽取模型，不等同于 embedding 模型。
+2. 结构化表格导入：如果用户已有 CSV、Excel、JSON 或数据库导出的节点表和边表，可以绕过 LLM 抽取，直接导入 nodes / edges，然后再执行节点、边或三元组 embedding。
+
+这也意味着 Graph RAG 的“分块”不同于当前 `fixed_length_chunker`。Graph RAG 更适合按句子、语义窗口、段落、表格行或已有结构化记录作为抽取输入，而不是把固定长度 chunk 直接当作图节点或图边。
+
+### Graph RAG 可视化边界
+
+当前 Memory Map 是 lineage 视图：
+
+```txt
+raw_message -> document -> chunk -> embedding
+```
+
+它不是完整知识图谱，也不是 raw-md 文件浏览器。后续 `graph_knowledge_view` 应展示真实 Graph RAG 节点和边：
+
+```txt
+graph_node -> graph_edge -> graph_node
+```
+
+Graph RAG 模块失败时，不应影响普通 RAG 检索、Console API 和 MCP 当前三个工具。
+
+## 11. 残余风险
 
 - 仍无认证、授权、rate limit，仅限本机个人使用。
 - 数据备份/恢复暂未实现。
