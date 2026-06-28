@@ -6,12 +6,16 @@ import { computed, ref } from "vue";
 import {
   fetchAuditLogs,
   fetchConsoleHealth,
+  fetchGraphEdges,
+  fetchGraphNodes,
+  fetchGraphRagHealth,
   fetchInterfaceCapabilities,
   fetchInterfaceConnectors,
   fetchModules,
   fetchRuntimeConfig,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
+  importStructuredGraph,
   updateRuntimeConfig,
 } from "../api/console";
 import type {
@@ -20,6 +24,7 @@ import type {
   ModuleStatus,
   RuntimeConfigField,
   VisualizationChunkItem,
+  StructuredGraphImportPayload,
 } from "../api/types";
 import { runtimeConfig } from "../config/runtime";
 import { useConsoleStore } from "../stores/console";
@@ -35,7 +40,8 @@ type SectionId =
   | "eval"
   | "memory"
   | "interface"
-  | "audit";
+  | "audit"
+  | "graph";
 
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
@@ -43,6 +49,24 @@ const selectedConfigModule = ref<ModuleInfo | null>(null);
 const isConfigDialogOpen = ref(false);
 const configDraft = ref<Record<string, string>>({});
 const configSaveMessage = ref("");
+const graphImportDraft = ref(`{
+  "source": "manual-structured-import",
+  "nodes": [
+    { "node_id": "person_ada", "name": "Ada", "type": "person" },
+    { "node_id": "project_unirag", "name": "UniRAG", "type": "project" }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge_ada_unirag",
+      "source_node_id": "person_ada",
+      "target_node_id": "project_unirag",
+      "relation_type": "builds",
+      "evidence": "Ada builds UniRAG.",
+      "confidence": 0.9
+    }
+  ]
+}`);
+const graphImportMessage = ref("");
 const memoryPage = ref(1);
 const memoryPageSize = 20;
 const memoryOffset = computed(() => (memoryPage.value - 1) * memoryPageSize);
@@ -62,6 +86,7 @@ const sections: Array<{ id: SectionId; label: string; hint: string }> = [
   { id: "memory", label: "Memory Map", hint: "只读血缘图" },
   { id: "interface", label: "Interface / MCP", hint: "Agent 边界" },
   { id: "audit", label: "操作日志", hint: "admin audit" },
+  { id: "graph", label: "Graph RAG", hint: "节点/边导入" },
 ];
 
 const healthQuery = useQuery({
@@ -124,6 +149,21 @@ const auditLogsQuery = useQuery({
   refetchInterval: 15_000,
 });
 
+const graphHealthQuery = useQuery({
+  queryKey: ["graph-rag-health", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchGraphRagHealth(runtimeConfig.apiBaseUrl),
+});
+
+const graphNodesQuery = useQuery({
+  queryKey: ["graph-rag-nodes", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchGraphNodes(runtimeConfig.apiBaseUrl),
+});
+
+const graphEdgesQuery = useQuery({
+  queryKey: ["graph-rag-edges", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchGraphEdges(runtimeConfig.apiBaseUrl),
+});
+
 const categoryLabels: Record<string, string> = {
   all: "全部模块",
   embedding: "嵌入模型",
@@ -133,6 +173,7 @@ const categoryLabels: Record<string, string> = {
   rerank: "重排节点",
   evaluation: "评估模块",
   visualization: "可视化",
+  graph_rag: "Graph RAG",
   agent_connector: "Agent 接入",
   transport_adapter: "传输适配",
 };
@@ -254,6 +295,9 @@ function retryAll(): void {
   void visualizationChunksQuery.refetch();
   void visualizationGraphQuery.refetch();
   void auditLogsQuery.refetch();
+  void graphHealthQuery.refetch();
+  void graphNodesQuery.refetch();
+  void graphEdgesQuery.refetch();
 }
 
 function refreshRagViews(): void {
@@ -270,6 +314,21 @@ function previousMemoryPage(): void {
 function nextMemoryPage(): void {
   if (visualizationChunksQuery.data.value?.has_more) {
     memoryPage.value += 1;
+  }
+}
+
+async function submitStructuredGraphImport(): Promise<void> {
+  graphImportMessage.value = "";
+  try {
+    const payload = JSON.parse(graphImportDraft.value) as StructuredGraphImportPayload;
+    const result = await importStructuredGraph(runtimeConfig.apiBaseUrl, payload);
+    graphImportMessage.value = `Imported ${result.job?.node_count ?? 0} nodes and ${result.job?.edge_count ?? 0} edges.`;
+    await graphHealthQuery.refetch();
+    await graphNodesQuery.refetch();
+    await graphEdgesQuery.refetch();
+  } catch (error) {
+    graphImportMessage.value =
+      error instanceof Error ? error.message : "Graph import failed.";
   }
 }
 </script>
@@ -706,6 +765,104 @@ function nextMemoryPage(): void {
           <p v-if="(auditLogsQuery.data.value?.logs ?? []).length === 0" class="empty-state">
             暂无操作日志。执行入库、编辑、删除、reindex 或 eval 后会出现记录。
           </p>
+        </section>
+
+        <section v-if="activeSection === 'graph'" class="memory-map-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">GRAPH RAG</span>
+              <h2>Structured Graph Import</h2>
+              <p>
+                Phase 1 uses an independent SQLite graph store and structured
+                nodes/edges import. LLM extraction, graph semantic segmentation,
+                and graph vector retrieval are coming soon.
+              </p>
+            </div>
+            <span class="module-summary">
+              {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }} nodes /
+              {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }} edges
+            </span>
+          </div>
+
+          <div class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>Graph RAG health</span>
+              <strong>{{ graphHealthQuery.data.value?.store?.store_id ?? "graph_rag_store_sqlite" }}</strong>
+              <p>{{ graphHealthQuery.data.value?.message ?? "Loading Graph RAG health" }}</p>
+              <div class="connector-meta">
+                <span>db: {{ graphHealthQuery.data.value?.store?.db_path ?? "data/sqlite/graph-rag.db" }}</span>
+                <span>node embeddings: {{ graphHealthQuery.data.value?.store?.counts?.node_embeddings ?? 0 }}</span>
+                <span>edge embeddings: {{ graphHealthQuery.data.value?.store?.counts?.edge_embeddings ?? 0 }}</span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>Module boundary</span>
+              <strong>Graph RAG != ordinary RAG chunks</strong>
+              <p>
+                This page reads graph_nodes and graph_edges from graph-rag.db.
+                It does not write to ordinary RAG chunks/embeddings.
+              </p>
+              <div class="capability-list">
+                <span>structured_graph_importer</span>
+                <span>graph_rag_store_sqlite</span>
+                <span>graph_knowledge_view coming soon</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="rag-admin-grid">
+            <article class="rag-admin-card wide-card">
+              <span class="eyebrow">STRUCTURED IMPORT</span>
+              <h3>Import nodes and edges JSON</h3>
+              <textarea
+                v-model="graphImportDraft"
+                class="rag-textarea"
+                rows="14"
+                spellcheck="false"
+              />
+              <div class="panel-actions">
+                <ElButton type="primary" @click="submitStructuredGraphImport">
+                  Import structured graph
+                </ElButton>
+                <span>{{ graphImportMessage }}</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>Nodes</span>
+              <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
+              <div class="capability-list">
+                <span
+                  v-for="node in graphNodesQuery.data.value?.nodes ?? []"
+                  :key="node.node_id"
+                >
+                  {{ node.node_id }} / {{ node.type }} / {{ node.name }}
+                </span>
+                <span v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0">
+                  no graph nodes yet
+                </span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>Edges</span>
+              <strong>{{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
+              <div class="capability-list">
+                <span
+                  v-for="edge in graphEdgesQuery.data.value?.edges ?? []"
+                  :key="edge.edge_id"
+                >
+                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
+                </span>
+                <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
+                  no graph edges yet
+                </span>
+              </div>
+            </article>
+          </div>
         </section>
       </template>
     </main>

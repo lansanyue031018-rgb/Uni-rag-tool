@@ -29,6 +29,7 @@ if (-not (Test-Path -LiteralPath $RuntimeEnvPath -PathType Leaf)) {
     Add-Content -LiteralPath $RuntimeEnvPath -Value ""
     Add-Content -LiteralPath $RuntimeEnvPath -Value "# User runtime paths shared by Electron console and MCP stdio."
     Add-Content -LiteralPath $RuntimeEnvPath -Value "VECCORE_RAG_DB_PATH=$((Join-Path $SqliteDir "rag-demo.db").Replace('\', '/'))"
+    Add-Content -LiteralPath $RuntimeEnvPath -Value "VECCORE_GRAPH_RAG_DB_PATH=$((Join-Path $SqliteDir "graph-rag.db").Replace('\', '/'))"
     Add-Content -LiteralPath $RuntimeEnvPath -Value "VECCORE_RAW_MD_DIR=$($RawMdDir.Replace('\', '/'))"
 }
 
@@ -38,6 +39,9 @@ if ($DbPath) {
     $env:VECCORE_RAG_DB_PATH = $DbPath
 } elseif (-not $env:VECCORE_RAG_DB_PATH) {
     $env:VECCORE_RAG_DB_PATH = Join-Path $SqliteDir "rag-demo.db"
+}
+if (-not $env:VECCORE_GRAPH_RAG_DB_PATH) {
+    $env:VECCORE_GRAPH_RAG_DB_PATH = Join-Path $SqliteDir "graph-rag.db"
 }
 if (-not $env:VECCORE_RAW_MD_DIR) {
     $env:VECCORE_RAW_MD_DIR = $RawMdDir
@@ -55,6 +59,7 @@ $env:UNIRAG_DATA_DIR = $DataDir
 $env:UNIRAG_LOG_DIR = $LogDir
 
 New-Item -ItemType Directory -Force -Path (Split-Path $env:VECCORE_RAG_DB_PATH) | Out-Null
+New-Item -ItemType Directory -Force -Path (Split-Path $env:VECCORE_GRAPH_RAG_DB_PATH) | Out-Null
 New-Item -ItemType Directory -Force -Path $env:VECCORE_RAW_MD_DIR | Out-Null
 Set-Location $Root
 python -m veccore.interface_gateway.mcp_stdio_server

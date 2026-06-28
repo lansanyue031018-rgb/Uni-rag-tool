@@ -91,6 +91,7 @@ VECCORE_EMBEDDING_API_KEY=<your-key>
 VECCORE_EMBEDDING_MODEL=<embedding-model>
 VECCORE_EMBEDDING_TIMEOUT_SECONDS=30
 VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db
+VECCORE_GRAPH_RAG_DB_PATH=data/sqlite/graph-rag.db
 VECCORE_RAW_MD_DIR=data/raw-md
 VECCORE_CHUNK_SIZE=1200
 VECCORE_CHUNK_OVERLAP=120
@@ -262,6 +263,7 @@ C:\Program Files\UniRAG Local Tool
 Invoke-RestMethod http://127.0.0.1:8765/health
 Invoke-RestMethod http://127.0.0.1:8765/api/modules
 Invoke-RestMethod http://127.0.0.1:8765/api/rag/health
+Invoke-RestMethod http://127.0.0.1:8765/api/graph-rag/health
 Invoke-RestMethod http://127.0.0.1:8765/api/runtime/config
 ```
 
@@ -287,6 +289,35 @@ Invoke-RestMethod `
   -Body '{"query":"fixed length chunking smoke","top_k":5,"retriever_id":"hybrid_search","debug":true}'
 ```
 
+Graph RAG Phase 1 结构化导入：
+
+```powershell
+Invoke-RestMethod `
+  -Uri http://127.0.0.1:8765/api/graph-rag/import/structured `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body (@{
+    source = "manual-structured-import"
+    nodes = @(
+      @{ node_id = "person_ada"; name = "Ada"; type = "person" },
+      @{ node_id = "project_unirag"; name = "UniRAG"; type = "project" }
+    )
+    edges = @(
+      @{
+        edge_id = "edge_ada_unirag"
+        source_node_id = "person_ada"
+        target_node_id = "project_unirag"
+        relation_type = "builds"
+        evidence = "Ada builds UniRAG."
+        confidence = 0.9
+      }
+    )
+  } | ConvertTo-Json -Depth 5)
+
+Invoke-RestMethod http://127.0.0.1:8765/api/graph-rag/nodes
+Invoke-RestMethod http://127.0.0.1:8765/api/graph-rag/edges
+```
+
 ## 8. 本地工具 ZIP 打包
 
 ```powershell
@@ -308,7 +339,7 @@ Invoke-RestMethod `
 
 ## 10. 后续阶段与 Graph RAG 规划
 
-当前普通 RAG 主链路已经具备本地个人工具的最小闭环。下一阶段建议进入“逐步增加模块”的阶段，但优先级应按可验证闭环推进，而不是一次性堆所有模块：
+当前普通 RAG 主链路已经具备本地个人工具的最小闭环。Graph RAG Phase 1 已加入模块占位、独立 SQLite 存储骨架和结构化导入闭环；LLM 自动抽取、Graph vector retrieval 和完整知识图谱视图仍是后续阶段。下一阶段继续按“逐步增加模块”的方式推进，而不是一次性堆所有模块：
 
 1. 先补模块注册与 WebUI 占位：让新增模块能在系统总览中看到状态、配置入口和 coming soon/experimental 标记。
 2. 再做单模块最小实现：每次只让一个模块具备 API、WebUI、测试和降级路径。

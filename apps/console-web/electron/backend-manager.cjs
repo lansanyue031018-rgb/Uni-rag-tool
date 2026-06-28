@@ -83,6 +83,7 @@ function ensureRuntimeLayout(options, backendRoot) {
     const defaults = {
       ...exampleValues,
       VECCORE_RAG_DB_PATH: path.join(dataDir, "sqlite", "rag-demo.db"),
+      VECCORE_GRAPH_RAG_DB_PATH: path.join(dataDir, "sqlite", "graph-rag.db"),
       VECCORE_RAW_MD_DIR: path.join(dataDir, "raw-md"),
     };
     fs.writeFileSync(runtimeEnvPath, serializeEnv(defaults), "utf8");
@@ -134,11 +135,26 @@ function resolveConfig(options) {
 
   if (!options.isPackaged) {
     env.VECCORE_RAG_DB_PATH = path.join(backendRoot, "data", "sqlite", "rag-demo.db");
+    env.VECCORE_GRAPH_RAG_DB_PATH = path.join(
+      backendRoot,
+      "data",
+      "sqlite",
+      "graph-rag.db",
+    );
     env.VECCORE_RAW_MD_DIR = path.join(backendRoot, "data", "raw-md");
+  } else {
+    env.VECCORE_RAG_DB_PATH =
+      env.VECCORE_RAG_DB_PATH || path.join(layout.dataDir, "sqlite", "rag-demo.db");
+    env.VECCORE_GRAPH_RAG_DB_PATH =
+      env.VECCORE_GRAPH_RAG_DB_PATH ||
+      path.join(layout.dataDir, "sqlite", "graph-rag.db");
+    env.VECCORE_RAW_MD_DIR =
+      env.VECCORE_RAW_MD_DIR || path.join(layout.dataDir, "raw-md");
   }
 
   const runtimePathRoot = options.isPackaged ? layout.userDataDir : backendRoot;
   normalizeRelativePath(env, "VECCORE_RAG_DB_PATH", runtimePathRoot);
+  normalizeRelativePath(env, "VECCORE_GRAPH_RAG_DB_PATH", runtimePathRoot);
   normalizeRelativePath(env, "VECCORE_RAW_MD_DIR", runtimePathRoot);
   if (layout.runtimeEnvPath) {
     env.VECCORE_RUNTIME_CONFIG_PATH = layout.runtimeEnvPath;

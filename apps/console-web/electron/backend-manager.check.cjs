@@ -66,6 +66,7 @@ test("resolveConfig pins local development data paths to source data directory",
     electronDir,
     env: {
       VECCORE_RAG_DB_PATH: "data/sqlite/test.db",
+      VECCORE_GRAPH_RAG_DB_PATH: "data/sqlite/test-graph.db",
       VECCORE_RAW_MD_DIR: "data/raw-md",
     },
     isPackaged: false,
@@ -77,6 +78,10 @@ test("resolveConfig pins local development data paths to source data directory",
     config.env.VECCORE_RAG_DB_PATH,
     path.join(sourceRoot, "data", "sqlite", "rag-demo.db"),
   );
+  assert.equal(
+    config.env.VECCORE_GRAPH_RAG_DB_PATH,
+    path.join(sourceRoot, "data", "sqlite", "graph-rag.db"),
+  );
   assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(sourceRoot, "data", "raw-md"));
 });
 
@@ -86,7 +91,7 @@ test("resolveConfig ignores local .env during local development", () => {
   fs.mkdirSync(electronDir, { recursive: true });
   fs.writeFileSync(
     path.join(root, ".env"),
-    "VECCORE_RAG_DB_PATH=data/sqlite/from-env.db\nVECCORE_RAW_MD_DIR=data/from-env-raw-md\n",
+    "VECCORE_RAG_DB_PATH=data/sqlite/from-env.db\nVECCORE_GRAPH_RAG_DB_PATH=data/sqlite/from-env-graph.db\nVECCORE_RAW_MD_DIR=data/from-env-raw-md\n",
     "utf8",
   );
 
@@ -101,6 +106,10 @@ test("resolveConfig ignores local .env during local development", () => {
     config.env.VECCORE_RAG_DB_PATH,
     path.join(root, "data", "sqlite", "rag-demo.db"),
   );
+  assert.equal(
+    config.env.VECCORE_GRAPH_RAG_DB_PATH,
+    path.join(root, "data", "sqlite", "graph-rag.db"),
+  );
   assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(root, "data", "raw-md"));
 });
 
@@ -111,7 +120,7 @@ test("ensureRuntimeLayout creates packaged user runtime env", () => {
   fs.mkdirSync(backendRoot, { recursive: true });
   fs.writeFileSync(
     path.join(backendRoot, ".env.example"),
-    "VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db\nVECCORE_RAW_MD_DIR=data/raw-md\n",
+    "VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db\nVECCORE_GRAPH_RAG_DB_PATH=data/sqlite/graph-rag.db\nVECCORE_RAW_MD_DIR=data/raw-md\n",
     "utf8",
   );
 
@@ -120,11 +129,43 @@ test("ensureRuntimeLayout creates packaged user runtime env", () => {
   assert.equal(fs.existsSync(layout.runtimeEnvPath), true);
   const content = fs.readFileSync(layout.runtimeEnvPath, "utf8");
   assert.match(content, /VECCORE_RAG_DB_PATH=.*rag-demo\.db/);
+  assert.match(content, /VECCORE_GRAPH_RAG_DB_PATH=.*graph-rag\.db/);
   assert.match(content, /VECCORE_RAW_MD_DIR=.*raw-md/);
 });
 
 test("resolveConfig resolves packaged relative data paths under userData", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "unirag-config-"));
+  const backendRoot = path.join(root, "resources", "backend");
+  const userDataDir = path.join(root, "user-data");
+  fs.mkdirSync(backendRoot, { recursive: true });
+  fs.mkdirSync(path.join(userDataDir, "config"), { recursive: true });
+  fs.writeFileSync(
+    path.join(userDataDir, "config", "runtime.env"),
+    "VECCORE_RAG_DB_PATH=data/sqlite/custom.db\nVECCORE_GRAPH_RAG_DB_PATH=data/sqlite/custom-graph.db\nVECCORE_RAW_MD_DIR=data/raw-md\n",
+    "utf8",
+  );
+
+  const config = resolveConfig({
+    electronDir: "unused",
+    env: {},
+    isPackaged: true,
+    resourcesPath: path.join(root, "resources"),
+    userDataDir,
+  });
+
+  assert.equal(
+    config.env.VECCORE_RAG_DB_PATH,
+    path.join(userDataDir, "data", "sqlite", "custom.db"),
+  );
+  assert.equal(
+    config.env.VECCORE_GRAPH_RAG_DB_PATH,
+    path.join(userDataDir, "data", "sqlite", "custom-graph.db"),
+  );
+  assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(userDataDir, "data", "raw-md"));
+});
+
+test("resolveConfig supplies graph DB default for older packaged runtime env", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unirag-old-runtime-"));
   const backendRoot = path.join(root, "resources", "backend");
   const userDataDir = path.join(root, "user-data");
   fs.mkdirSync(backendRoot, { recursive: true });
@@ -144,10 +185,9 @@ test("resolveConfig resolves packaged relative data paths under userData", () =>
   });
 
   assert.equal(
-    config.env.VECCORE_RAG_DB_PATH,
-    path.join(userDataDir, "data", "sqlite", "custom.db"),
+    config.env.VECCORE_GRAPH_RAG_DB_PATH,
+    path.join(userDataDir, "data", "sqlite", "graph-rag.db"),
   );
-  assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(userDataDir, "data", "raw-md"));
 });
 
 test("isUniRagHealthPayload identifies console API health", () => {

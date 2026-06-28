@@ -478,3 +478,101 @@ export interface EvalRunsResponse {
   runs: EvalRun[];
   count: number;
 }
+
+export interface GraphRagHealth {
+  status: string;
+  modules: Record<string, Record<string, unknown>>;
+  store: {
+    ok: boolean;
+    store_id: string;
+    db_path: string;
+    counts: {
+      nodes: number;
+      edges: number;
+      node_embeddings: number;
+      edge_embeddings: number;
+      import_jobs: number;
+    };
+  };
+  message: string;
+}
+
+export interface GraphNode {
+  node_id: string;
+  name: string;
+  type: string;
+  properties: Record<string, unknown>;
+  source: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GraphEdge {
+  edge_id: string;
+  source_node_id: string;
+  target_node_id: string;
+  relation_type: string;
+  evidence: string | null;
+  confidence: number | null;
+  properties: Record<string, unknown>;
+  source: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GraphNodesResponse {
+  ok: boolean;
+  nodes: GraphNode[];
+  count: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface GraphEdgesResponse {
+  ok: boolean;
+  edges: GraphEdge[];
+  count: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface StructuredGraphImportPayload {
+  source?: string;
+  nodes: Array<{
+    node_id?: string;
+    name: string;
+    type?: string;
+    properties?: Record<string, unknown>;
+  }>;
+  edges: Array<{
+    edge_id?: string;
+    source_node_id: string;
+    target_node_id: string;
+    relation_type: string;
+    evidence?: string;
+    confidence?: number;
+    properties?: Record<string, unknown>;
+  }>;
+}
+
+export interface StructuredGraphImportResponse {
+  ok: boolean;
+  job?: {
+    job_id: string;
+    source: string | null;
+    status: string;
+    node_count: number;
+    edge_count: number;
+    error_message: string | null;
+    created_at: string;
+    finished_at: string | null;
+  };
+  imported?: {
+    nodes: GraphNode[];
+    edges: GraphEdge[];
+  };
+  code?: string;
+  message?: string;
+}

@@ -1,0 +1,77 @@
+"""Graph RAG endpoints for the console API."""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from veccore.graph_rag.service import (
+    GraphRagService,
+    build_default_graph_rag_service,
+)
+
+
+class GraphNodeBody(BaseModel):
+    node_id: str | None = None
+    name: str
+    type: str = "entity"
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphEdgeBody(BaseModel):
+    edge_id: str | None = None
+    source_node_id: str
+    target_node_id: str
+    relation_type: str
+    evidence: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class StructuredGraphImportBody(BaseModel):
+    source: str = "structured_import"
+    nodes: list[GraphNodeBody] = Field(default_factory=list)
+    edges: list[GraphEdgeBody] = Field(default_factory=list)
+
+
+def create_graph_rag_router(
+    service_factory: Callable[[], GraphRagService] = build_default_graph_rag_service,
+    *,
+    prefix: str = "/api",
+) -> APIRouter:
+    router = APIRouter(prefix=prefix, tags=["graph-rag"])
+
+    @router.get("/graph-rag/health")
+    async def graph_rag_health() -> dict[str, object]:
+        return service_factory().health()
+
+    @router.get("/graph-rag/nodes")
+    async def graph_rag_nodes(limit: int = 50, offset: int = 0) -> dict[str, object]:
+        return service_factory().list_nodes(limit=limit, offset=offset)
+
+    @router.get("/graph-rag/edges")
+    async def graph_rag_edges(limit: int = 50, offset: int = 0) -> dict[str, object]:
+        return service_factory().list_edges(limit=limit, offset=offset)
+
+    @router.post("/graph-rag/import/structured")
+    async def graph_rag_import_structured(
+        body: StructuredGraphImportBody,
+    ) -> dict[str, object]:
+        try:
+            return service_factory().import_structured(
+                nodes=[node.model_dump() for node in body.nodes],
+                edges=[edge.model_dump() for edge in body.edges],
+                source=body.source,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "INVALID_GRAPH_IMPORT",
+                    "message": str(exc),
+                },
+            ) from exc
+
+    return router

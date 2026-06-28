@@ -15,6 +15,7 @@ foreach ($Name in @(
     "VECCORE_EMBEDDING_MODEL",
     "VECCORE_EMBEDDING_TIMEOUT_SECONDS",
     "VECCORE_RAG_DB_PATH",
+    "VECCORE_GRAPH_RAG_DB_PATH",
     "VECCORE_RAW_MD_DIR",
     "VECCORE_CHUNK_SIZE",
     "VECCORE_CHUNK_OVERLAP"
@@ -80,6 +81,15 @@ if ($DbPath -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
     [Environment]::SetEnvironmentVariable(
         "VECCORE_RAG_DB_PATH",
         (Join-Path $PathRoot $DbPath),
+        "Process"
+    )
+}
+
+$GraphDbPath = [Environment]::GetEnvironmentVariable("VECCORE_GRAPH_RAG_DB_PATH", "Process")
+if ($GraphDbPath -and -not [System.IO.Path]::IsPathRooted($GraphDbPath)) {
+    [Environment]::SetEnvironmentVariable(
+        "VECCORE_GRAPH_RAG_DB_PATH",
+        (Join-Path $PathRoot $GraphDbPath),
         "Process"
     )
 }

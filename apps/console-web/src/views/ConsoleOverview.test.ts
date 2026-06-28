@@ -17,7 +17,7 @@ const healthPayload = {
 const modulesPayload = {
   ok: true,
   category: null,
-  categories: ["embedding", "chunking", "vectorstore", "agent_connector"],
+  categories: ["embedding", "chunking", "vectorstore", "graph_rag", "agent_connector"],
   modules: [
     {
       id: "openai_compatible",
@@ -55,8 +55,26 @@ const modulesPayload = {
       config_schema: {},
       capabilities: ["mcp", "agent_safe"],
     },
+    {
+      id: "graph_rag_store_sqlite",
+      name: "Graph RAG SQLite Store",
+      category: "graph_rag",
+      status: "experimental",
+      description: "Independent SQLite store for graph nodes and edges.",
+      config_schema: {},
+      capabilities: ["graph_store", "nodes", "edges"],
+    },
+    {
+      id: "graph_extractor_llm",
+      name: "Graph Extractor LLM",
+      category: "graph_rag",
+      status: "coming_soon",
+      description: "Future LLM graph extractor.",
+      config_schema: {},
+      capabilities: ["llm", "coming_soon"],
+    },
   ],
-  count: 4,
+  count: 6,
   active_modules: {},
 };
 
@@ -386,6 +404,78 @@ const auditLogsPayload = {
   ],
 };
 
+const graphHealthPayload = {
+  status: "ok",
+  modules: {
+    store: { id: "graph_rag_store_sqlite", status: "experimental" },
+    structured_importer: { id: "structured_graph_importer", status: "experimental" },
+    extractor: { id: "graph_extractor_llm", status: "coming_soon" },
+  },
+  store: {
+    ok: true,
+    store_id: "graph_rag_store_sqlite",
+    db_path: "data/sqlite/graph-rag.db",
+    counts: {
+      nodes: 2,
+      edges: 1,
+      node_embeddings: 0,
+      edge_embeddings: 0,
+      import_jobs: 1,
+    },
+  },
+  message: "Graph RAG Phase 1 supports structured import only.",
+};
+
+const graphNodesPayload = {
+  ok: true,
+  count: 2,
+  limit: 50,
+  offset: 0,
+  has_more: false,
+  nodes: [
+    {
+      node_id: "person_ada",
+      name: "Ada",
+      type: "person",
+      properties: {},
+      source: "manual-structured-import",
+      created_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+    },
+    {
+      node_id: "project_unirag",
+      name: "UniRAG",
+      type: "project",
+      properties: {},
+      source: "manual-structured-import",
+      created_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+    },
+  ],
+};
+
+const graphEdgesPayload = {
+  ok: true,
+  count: 1,
+  limit: 50,
+  offset: 0,
+  has_more: false,
+  edges: [
+    {
+      edge_id: "edge_ada_unirag",
+      source_node_id: "person_ada",
+      target_node_id: "project_unirag",
+      relation_type: "builds",
+      evidence: "Ada builds UniRAG.",
+      confidence: 0.9,
+      properties: {},
+      source: "manual-structured-import",
+      created_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+    },
+  ],
+};
+
 const runtimeConfigPatchSpy = vi.fn();
 
 function jsonResponse(payload: unknown): Response {
@@ -439,6 +529,36 @@ function stubConsoleFetch(): void {
       }
       if (url.includes("/api/audit/logs")) {
         return Promise.resolve(jsonResponse(auditLogsPayload));
+      }
+      if (url.endsWith("/api/graph-rag/health")) {
+        return Promise.resolve(jsonResponse(graphHealthPayload));
+      }
+      if (url.includes("/api/graph-rag/nodes")) {
+        return Promise.resolve(jsonResponse(graphNodesPayload));
+      }
+      if (url.includes("/api/graph-rag/edges")) {
+        return Promise.resolve(jsonResponse(graphEdgesPayload));
+      }
+      if (url.endsWith("/api/graph-rag/import/structured")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            job: {
+              job_id: "graph_import_1",
+              source: "manual-structured-import",
+              status: "completed",
+              node_count: 2,
+              edge_count: 1,
+              error_message: null,
+              created_at: "2026-06-18T00:00:00Z",
+              finished_at: "2026-06-18T00:00:00Z",
+            },
+            imported: {
+              nodes: graphNodesPayload.nodes,
+              edges: graphEdgesPayload.edges,
+            },
+          }),
+        );
       }
       if (url.includes("/api/reindex/jobs")) {
         return Promise.resolve(jsonResponse(reindexJobsPayload));
@@ -557,6 +677,13 @@ describe("ConsoleOverview", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("操作日志");
     expect(wrapper.text()).toContain("ingest -> document");
+
+    await wrapper.get("button.nav-item:nth-of-type(10)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Structured Graph Import");
+    expect(wrapper.text()).toContain("graph-rag.db");
+    expect(wrapper.text()).toContain("person_ada");
+    expect(wrapper.text()).toContain("person_ada -[builds]-> project_unirag");
   });
 
   it("shows a retryable error when the backend is offline", async () => {

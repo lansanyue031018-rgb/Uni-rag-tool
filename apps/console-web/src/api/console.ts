@@ -4,7 +4,12 @@ import type {
   EvalQueriesResponse,
   EvalRunResponse,
   EvalRunsResponse,
+  GraphEdgesResponse,
+  GraphNodesResponse,
+  GraphRagHealth,
   EvalSeedResponse,
+  StructuredGraphImportPayload,
+  StructuredGraphImportResponse,
   InterfaceCapabilitiesResponse,
   InterfaceConnectorsResponse,
   ModulesResponse,
@@ -314,5 +319,40 @@ export function fetchEvalRuns(
 ): Promise<EvalRunsResponse> {
   return requestJson<EvalRunsResponse>(
     endpoint(baseUrl, `/api/eval/runs?limit=${limit}`),
+  );
+}
+
+export function fetchGraphRagHealth(baseUrl: string): Promise<GraphRagHealth> {
+  return requestJson<GraphRagHealth>(endpoint(baseUrl, "/api/graph-rag/health"));
+}
+
+export function fetchGraphNodes(
+  baseUrl: string,
+  limit = 50,
+  offset = 0,
+): Promise<GraphNodesResponse> {
+  return requestJson<GraphNodesResponse>(
+    endpoint(baseUrl, `/api/graph-rag/nodes?limit=${limit}&offset=${offset}`),
+  );
+}
+
+export function fetchGraphEdges(
+  baseUrl: string,
+  limit = 50,
+  offset = 0,
+): Promise<GraphEdgesResponse> {
+  return requestJson<GraphEdgesResponse>(
+    endpoint(baseUrl, `/api/graph-rag/edges?limit=${limit}&offset=${offset}`),
+  );
+}
+
+export function importStructuredGraph(
+  baseUrl: string,
+  payload: StructuredGraphImportPayload,
+): Promise<StructuredGraphImportResponse> {
+  return sendJson<StructuredGraphImportResponse>(
+    endpoint(baseUrl, "/api/graph-rag/import/structured"),
+    "POST",
+    payload,
   );
 }
