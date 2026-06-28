@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteChunk,
+  fetchGraphEdges,
+  fetchGraphNodes,
+  fetchGraphRagHealth,
   fetchInterfaceCapabilities,
   fetchInterfaceConnectors,
   fetchEvalQueries,
@@ -18,6 +21,7 @@ import {
   hardDeleteChunk,
   ingestDemoText,
   ingestMessage,
+  importStructuredGraph,
   reembedChunk,
   reindexEmbeddings,
   restoreChunk,
@@ -86,6 +90,9 @@ describe("Console API", () => {
     await fetchInterfaceCapabilities("http://127.0.0.1:8765");
     await fetchVisualizationChunks("http://127.0.0.1:8765");
     await fetchVisualizationGraph("http://127.0.0.1:8765");
+    await fetchGraphRagHealth("http://127.0.0.1:8765");
+    await fetchGraphNodes("http://127.0.0.1:8765");
+    await fetchGraphEdges("http://127.0.0.1:8765");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -105,6 +112,21 @@ describe("Console API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       4,
       "http://127.0.0.1:8765/api/visualization/graph?limit=20&offset=0",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      5,
+      "http://127.0.0.1:8765/api/graph-rag/health",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      6,
+      "http://127.0.0.1:8765/api/graph-rag/nodes?limit=50&offset=0",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      7,
+      "http://127.0.0.1:8765/api/graph-rag/edges?limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });
@@ -156,6 +178,10 @@ describe("Console API", () => {
     await deleteChunk("http://127.0.0.1:8765", "chunk_1");
     await restoreChunk("http://127.0.0.1:8765", "chunk_1");
     await hardDeleteChunk("http://127.0.0.1:8765", "chunk_1");
+    await importStructuredGraph("http://127.0.0.1:8765", {
+      nodes: [{ node_id: "node_1", name: "Node 1" }],
+      edges: [],
+    });
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -277,6 +303,17 @@ describe("Console API", () => {
       17,
       "http://127.0.0.1:8765/api/chunks/chunk_1/hard",
       expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      18,
+      "http://127.0.0.1:8765/api/graph-rag/import/structured",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          nodes: [{ node_id: "node_1", name: "Node 1" }],
+          edges: [],
+        }),
+      }),
     );
   });
 

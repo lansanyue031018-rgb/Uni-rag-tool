@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
+from .graph_rag import create_graph_rag_router
 from .interface import create_interface_router
 from .modules import (
     create_modules_router,
@@ -21,6 +22,7 @@ app.include_router(create_rag_router())
 app.include_router(create_runtime_config_router())
 app.include_router(create_interface_router())
 app.include_router(create_visualization_router())
+app.include_router(create_graph_rag_router())
 
 
 @app.get("/health", tags=["health"])

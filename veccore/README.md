@@ -29,6 +29,19 @@ raw_message
 The current chunking module is `fixed_length_chunker`. `markdown_heading_chunker`
 and `semantic_llm_chunker` are registered as coming-soon modules.
 
+Graph RAG is intentionally separate from the ordinary RAG `chunks` and
+`embeddings` tables. Phase 1 supports only structured nodes/edges import:
+
+```txt
+structured nodes/edges
+  -> structured_graph_importer
+  -> graph_nodes / graph_edges
+  -> graph-rag.db
+```
+
+`graph_semantic_segmenter`, `graph_extractor_llm`, `graph_vector_retriever`, and
+`graph_knowledge_view` are registered as coming-soon modules.
+
 ## Console API
 
 Start locally:
@@ -67,6 +80,10 @@ GET    /api/interface/connectors
 GET    /api/interface/capabilities
 GET    /api/visualization/chunks
 GET    /api/visualization/graph
+GET    /api/graph-rag/health
+GET    /api/graph-rag/nodes
+GET    /api/graph-rag/edges
+POST   /api/graph-rag/import/structured
 ```
 
 ## Environment
@@ -79,6 +96,7 @@ VECCORE_EMBEDDING_API_KEY=<your-key>
 VECCORE_EMBEDDING_MODEL=<embedding-model>
 VECCORE_EMBEDDING_TIMEOUT_SECONDS=30
 VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db
+VECCORE_GRAPH_RAG_DB_PATH=data/sqlite/graph-rag.db
 VECCORE_RAW_MD_DIR=data/raw-md
 VECCORE_CHUNK_SIZE=1200
 VECCORE_CHUNK_OVERLAP=120

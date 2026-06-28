@@ -67,6 +67,13 @@ CONFIG_FIELDS: list[dict[str, Any]] = [
         "restart_required": True,
     },
     {
+        "name": "VECCORE_GRAPH_RAG_DB_PATH",
+        "label": "SQLite Graph RAG DB Path",
+        "module_ids": ["graph_rag_store_sqlite"],
+        "type": "path",
+        "restart_required": True,
+    },
+    {
         "name": "VECCORE_RAW_MD_DIR",
         "label": "Raw Markdown Directory",
         "module_ids": ["fixed_length_chunker", "list_chunk_view"],

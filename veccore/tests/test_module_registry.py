@@ -68,6 +68,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "rerank",
                 "evaluation",
                 "visualization",
+                "graph_rag",
                 "agent_connector",
                 "transport_adapter",
             },
@@ -88,6 +89,8 @@ class ModuleRegistryTests(unittest.TestCase):
                 "generic_mcp_connector",
                 "mcp_stdio_transport",
                 "list_chunk_view",
+                "graph_rag_store_sqlite",
+                "structured_graph_importer",
             }
         }
         self.assertEqual(
@@ -102,6 +105,8 @@ class ModuleRegistryTests(unittest.TestCase):
                 "generic_mcp_connector",
                 "mcp_stdio_transport",
                 "list_chunk_view",
+                "graph_rag_store_sqlite",
+                "structured_graph_importer",
             },
             set(implemented),
         )

@@ -65,6 +65,7 @@ class ModulesApiTests(unittest.TestCase):
                 "rerank",
                 "evaluation",
                 "visualization",
+                "graph_rag",
                 "agent_connector",
                 "transport_adapter",
             },

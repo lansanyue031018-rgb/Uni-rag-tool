@@ -61,6 +61,7 @@ class RuntimeConfigApiTests(unittest.TestCase):
                         "values": {
                             "VECCORE_EMBEDDING_API_KEY": "sk-test",
                             "VECCORE_CHUNK_SIZE": "900",
+                            "VECCORE_GRAPH_RAG_DB_PATH": "data/sqlite/graph-rag.db",
                         }
                     },
                 )
@@ -70,6 +71,7 @@ class RuntimeConfigApiTests(unittest.TestCase):
             content = runtime_env.read_text(encoding="utf-8")
             self.assertIn("VECCORE_EMBEDDING_API_KEY=sk-test", content)
             self.assertIn("VECCORE_CHUNK_SIZE=900", content)
+            self.assertIn("VECCORE_GRAPH_RAG_DB_PATH=data/sqlite/graph-rag.db", content)
 
     def test_runtime_config_patch_rejects_unknown_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
