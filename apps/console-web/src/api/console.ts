@@ -1,10 +1,14 @@
 import type {
   AuditLogsResponse,
   ChunkStatusFilter,
+  CsvGraphImportPayload,
+  CsvGraphImportResponse,
   EvalQueriesResponse,
   EvalRunResponse,
   EvalRunsResponse,
   GraphEdgesResponse,
+  GraphNodeNeighborsResponse,
+  GraphNodeResponse,
   GraphNodesResponse,
   GraphRagHealth,
   EvalSeedResponse,
@@ -346,12 +350,46 @@ export function fetchGraphEdges(
   );
 }
 
+export function fetchGraphNode(
+  baseUrl: string,
+  nodeId: string,
+): Promise<GraphNodeResponse> {
+  return requestJson<GraphNodeResponse>(
+    endpoint(baseUrl, `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}`),
+  );
+}
+
+export function fetchGraphNodeNeighbors(
+  baseUrl: string,
+  nodeId: string,
+  limit = 50,
+  offset = 0,
+): Promise<GraphNodeNeighborsResponse> {
+  return requestJson<GraphNodeNeighborsResponse>(
+    endpoint(
+      baseUrl,
+      `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}/neighbors?limit=${limit}&offset=${offset}`,
+    ),
+  );
+}
+
 export function importStructuredGraph(
   baseUrl: string,
   payload: StructuredGraphImportPayload,
 ): Promise<StructuredGraphImportResponse> {
   return sendJson<StructuredGraphImportResponse>(
     endpoint(baseUrl, "/api/graph-rag/import/structured"),
+    "POST",
+    payload,
+  );
+}
+
+export function importCsvGraph(
+  baseUrl: string,
+  payload: CsvGraphImportPayload,
+): Promise<CsvGraphImportResponse> {
+  return sendJson<CsvGraphImportResponse>(
+    endpoint(baseUrl, "/api/graph-rag/import/csv"),
     "POST",
     payload,
   );

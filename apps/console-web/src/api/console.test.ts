@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   deleteChunk,
   fetchGraphEdges,
+  fetchGraphNode,
+  fetchGraphNodeNeighbors,
   fetchGraphNodes,
   fetchGraphRagHealth,
   fetchInterfaceCapabilities,
@@ -21,6 +23,7 @@ import {
   hardDeleteChunk,
   ingestDemoText,
   ingestMessage,
+  importCsvGraph,
   importStructuredGraph,
   reembedChunk,
   reindexEmbeddings,
@@ -93,6 +96,8 @@ describe("Console API", () => {
     await fetchGraphRagHealth("http://127.0.0.1:8765");
     await fetchGraphNodes("http://127.0.0.1:8765");
     await fetchGraphEdges("http://127.0.0.1:8765");
+    await fetchGraphNode("http://127.0.0.1:8765", "node/with space");
+    await fetchGraphNodeNeighbors("http://127.0.0.1:8765", "node/with space");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -127,6 +132,16 @@ describe("Console API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       7,
       "http://127.0.0.1:8765/api/graph-rag/edges?limit=50&offset=0",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      8,
+      "http://127.0.0.1:8765/api/graph-rag/nodes/node%2Fwith%20space",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      9,
+      "http://127.0.0.1:8765/api/graph-rag/nodes/node%2Fwith%20space/neighbors?limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });
@@ -181,6 +196,11 @@ describe("Console API", () => {
     await importStructuredGraph("http://127.0.0.1:8765", {
       nodes: [{ node_id: "node_1", name: "Node 1" }],
       edges: [],
+    });
+    await importCsvGraph("http://127.0.0.1:8765", {
+      source: "csv-test",
+      nodes_csv: "node_id,name,type,properties_json\nnode_1,Node 1,concept,{}\n",
+      edges_csv: "edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json\n",
     });
 
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -312,6 +332,18 @@ describe("Console API", () => {
         body: JSON.stringify({
           nodes: [{ node_id: "node_1", name: "Node 1" }],
           edges: [],
+        }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      19,
+      "http://127.0.0.1:8765/api/graph-rag/import/csv",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          source: "csv-test",
+          nodes_csv: "node_id,name,type,properties_json\nnode_1,Node 1,concept,{}\n",
+          edges_csv: "edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json\n",
         }),
       }),
     );

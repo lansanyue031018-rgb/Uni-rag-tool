@@ -1,0 +1,4 @@
+node_id,name,type,properties_json
+person_ada,Ada Lovelace,person,"{""role"":""mathematician"",""country"":""UK""}"
+project_unirag,UniRAG Local Tool,project,"{""domain"":""local-rag"",""stage"":""graph-rag-phase-2""}"
+concept_graph_rag,Graph RAG,concept,"{""description"":""nodes and edges stored separately from ordinary RAG chunks""}"

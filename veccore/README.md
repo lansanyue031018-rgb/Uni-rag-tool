@@ -30,17 +30,20 @@ The current chunking module is `fixed_length_chunker`. `markdown_heading_chunker
 and `semantic_llm_chunker` are registered as coming-soon modules.
 
 Graph RAG is intentionally separate from the ordinary RAG `chunks` and
-`embeddings` tables. Phase 1 supports only structured nodes/edges import:
+`embeddings` tables. The current Graph RAG loop supports structured JSON import,
+CSV table import, node detail lookup, and one-hop neighbor browsing:
 
 ```txt
 structured nodes/edges
-  -> structured_graph_importer
+  -> structured_graph_importer / CSV table importer
   -> graph_nodes / graph_edges
   -> graph-rag.db
+  -> node detail / one-hop neighbors
 ```
 
 `graph_semantic_segmenter`, `graph_extractor_llm`, `graph_vector_retriever`, and
-`graph_knowledge_view` are registered as coming-soon modules.
+full `graph_knowledge_view` rendering are still registered as coming-soon
+modules.
 
 ## Console API
 
@@ -82,9 +85,30 @@ GET    /api/visualization/chunks
 GET    /api/visualization/graph
 GET    /api/graph-rag/health
 GET    /api/graph-rag/nodes
+GET    /api/graph-rag/nodes/{node_id}
+GET    /api/graph-rag/nodes/{node_id}/neighbors
 GET    /api/graph-rag/edges
 POST   /api/graph-rag/import/structured
+POST   /api/graph-rag/import/csv
 ```
+
+CSV import expects text fields, not file upload:
+
+```txt
+nodes_csv: node_id,name,type,properties_json
+edges_csv: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json
+```
+
+Examples are tracked under:
+
+```txt
+examples/graph-rag-sample-nodes.csv
+examples/graph-rag-sample-edges.csv
+```
+
+CSV validation is all-or-nothing. Invalid headers, missing required values,
+invalid `properties_json`, confidence outside `0..1`, and missing edge node
+references return an error report and do not write graph rows.
 
 ## Environment
 

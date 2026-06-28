@@ -318,6 +318,30 @@ Invoke-RestMethod http://127.0.0.1:8765/api/graph-rag/nodes
 Invoke-RestMethod http://127.0.0.1:8765/api/graph-rag/edges
 ```
 
+Graph RAG Phase 2 CSV 表格导入与一跳浏览：
+
+```txt
+examples/graph-rag-sample-nodes.csv
+examples/graph-rag-sample-edges.csv
+```
+
+CSV 字段：
+
+```txt
+nodes: node_id,name,type,properties_json
+edges: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json
+```
+
+REST 入口：
+
+```txt
+POST /api/graph-rag/import/csv
+GET  /api/graph-rag/nodes/{node_id}
+GET  /api/graph-rag/nodes/{node_id}/neighbors
+```
+
+CSV 导入使用整批校验：缺字段、`properties_json` 非法、`confidence` 超出 0..1、边引用不存在节点时，不写入 `graph_nodes` / `graph_edges`，只返回错误报告并记录 failed import job。WebUI 的 Graph RAG 页面可一键填充示例 CSV、导入节点/边、点击节点查看详情和一跳入边/出边；当前视图是轻量 SVG 邻居视图，不是 Canvas 大图谱、图编辑器、LLM 抽取或图向量检索。
+
 ## 8. 本地工具 ZIP 打包
 
 ```powershell

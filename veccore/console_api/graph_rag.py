@@ -36,6 +36,12 @@ class StructuredGraphImportBody(BaseModel):
     edges: list[GraphEdgeBody] = Field(default_factory=list)
 
 
+class CsvGraphImportBody(BaseModel):
+    source: str = "csv_import"
+    nodes_csv: str = ""
+    edges_csv: str = ""
+
+
 def create_graph_rag_router(
     service_factory: Callable[[], GraphRagService] = build_default_graph_rag_service,
     *,
@@ -50,6 +56,40 @@ def create_graph_rag_router(
     @router.get("/graph-rag/nodes")
     async def graph_rag_nodes(limit: int = 50, offset: int = 0) -> dict[str, object]:
         return service_factory().list_nodes(limit=limit, offset=offset)
+
+    @router.get("/graph-rag/nodes/{node_id}")
+    async def graph_rag_node(node_id: str) -> dict[str, object]:
+        node = service_factory().get_node(node_id)
+        if node is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_NODE_NOT_FOUND",
+                    "message": f"Graph node '{node_id}' was not found.",
+                },
+            )
+        return {"ok": True, "node": node}
+
+    @router.get("/graph-rag/nodes/{node_id}/neighbors")
+    async def graph_rag_node_neighbors(
+        node_id: str,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, object]:
+        neighbors = service_factory().get_node_neighbors(
+            node_id,
+            limit=limit,
+            offset=offset,
+        )
+        if neighbors is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_NODE_NOT_FOUND",
+                    "message": f"Graph node '{node_id}' was not found.",
+                },
+            )
+        return neighbors
 
     @router.get("/graph-rag/edges")
     async def graph_rag_edges(limit: int = 50, offset: int = 0) -> dict[str, object]:
@@ -73,5 +113,13 @@ def create_graph_rag_router(
                     "message": str(exc),
                 },
             ) from exc
+
+    @router.post("/graph-rag/import/csv")
+    async def graph_rag_import_csv(body: CsvGraphImportBody) -> dict[str, object]:
+        return service_factory().import_csv(
+            nodes_csv=body.nodes_csv,
+            edges_csv=body.edges_csv,
+            source=body.source,
+        )
 
     return router
