@@ -43,6 +43,9 @@ const selectedConfigModule = ref<ModuleInfo | null>(null);
 const isConfigDialogOpen = ref(false);
 const configDraft = ref<Record<string, string>>({});
 const configSaveMessage = ref("");
+const memoryPage = ref(1);
+const memoryPageSize = 20;
+const memoryOffset = computed(() => (memoryPage.value - 1) * memoryPageSize);
 const ragSection = computed(() =>
   ["ingest", "search", "chunks", "reindex", "eval"].includes(activeSection.value)
     ? (activeSection.value as "ingest" | "search" | "chunks" | "reindex" | "eval")
@@ -88,13 +91,31 @@ const interfaceCapabilitiesQuery = useQuery({
 });
 
 const visualizationChunksQuery = useQuery({
-  queryKey: ["visualization-chunks", runtimeConfig.apiBaseUrl],
-  queryFn: () => fetchVisualizationChunks(runtimeConfig.apiBaseUrl),
+  queryKey: computed(() => [
+    "visualization-chunks",
+    runtimeConfig.apiBaseUrl,
+    memoryPage.value,
+  ]),
+  queryFn: () =>
+    fetchVisualizationChunks(
+      runtimeConfig.apiBaseUrl,
+      memoryPageSize,
+      memoryOffset.value,
+    ),
 });
 
 const visualizationGraphQuery = useQuery({
-  queryKey: ["visualization-graph", runtimeConfig.apiBaseUrl],
-  queryFn: () => fetchVisualizationGraph(runtimeConfig.apiBaseUrl),
+  queryKey: computed(() => [
+    "visualization-graph",
+    runtimeConfig.apiBaseUrl,
+    memoryPage.value,
+  ]),
+  queryFn: () =>
+    fetchVisualizationGraph(
+      runtimeConfig.apiBaseUrl,
+      memoryPageSize,
+      memoryOffset.value,
+    ),
 });
 
 const auditLogsQuery = useQuery({
@@ -233,6 +254,23 @@ function retryAll(): void {
   void visualizationChunksQuery.refetch();
   void visualizationGraphQuery.refetch();
   void auditLogsQuery.refetch();
+}
+
+function refreshRagViews(): void {
+  void healthQuery.refetch();
+  void visualizationChunksQuery.refetch();
+  void visualizationGraphQuery.refetch();
+  void auditLogsQuery.refetch();
+}
+
+function previousMemoryPage(): void {
+  memoryPage.value = Math.max(1, memoryPage.value - 1);
+}
+
+function nextMemoryPage(): void {
+  if (visualizationChunksQuery.data.value?.has_more) {
+    memoryPage.value += 1;
+  }
 }
 </script>
 
@@ -477,7 +515,11 @@ function retryAll(): void {
           </section>
         </div>
 
-        <RagDebugPanel v-if="ragSection" :section="ragSection" />
+        <RagDebugPanel
+          v-if="ragSection"
+          :section="ragSection"
+          @rag-data-changed="refreshRagViews"
+        />
 
         <section v-if="activeSection === 'interface'" class="interface-section">
           <div class="section-heading">
@@ -558,11 +600,32 @@ function retryAll(): void {
             <div>
               <span class="eyebrow">VISUALIZATION ENGINE</span>
               <h2>Memory Map</h2>
+              <p>
+                Current view is raw_message -> document -> chunk -> embedding lineage.
+                It is not a full knowledge graph and not a raw-md file browser.
+              </p>
             </div>
             <span class="module-summary">
+              page {{ memoryPage }} /
               {{ visualizationChunksQuery.data.value?.count ?? 0 }} chunks /
               {{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }} nodes
             </span>
+          </div>
+
+          <div class="memory-pagination">
+            <button type="button" :disabled="memoryPage <= 1" @click="previousMemoryPage">
+              Previous page
+            </button>
+            <span>
+              Page {{ memoryPage }} / offset {{ visualizationChunksQuery.data.value?.offset ?? memoryOffset }}
+            </span>
+            <button
+              type="button"
+              :disabled="!visualizationChunksQuery.data.value?.has_more"
+              @click="nextMemoryPage"
+            >
+              Next page
+            </button>
           </div>
 
           <div class="memory-map-grid">
@@ -572,7 +635,7 @@ function retryAll(): void {
               <p>{{ visualizationChunksQuery.data.value?.message ?? "Loading memory list view" }}</p>
               <div class="capability-list">
                 <span
-                  v-for="item in (visualizationChunksQuery.data.value?.items ?? []).slice(0, 6)"
+                  v-for="item in visualizationChunksQuery.data.value?.items ?? []"
                   :key="item.chunk_id"
                 >
                   {{ item.status }} / {{ item.chunker_id ?? "fixed_length_chunker" }} /
@@ -596,7 +659,7 @@ function retryAll(): void {
 
           <div class="memory-lineage-list">
             <article
-              v-for="item in (visualizationChunksQuery.data.value?.items ?? []).slice(0, 5)"
+              v-for="item in visualizationChunksQuery.data.value?.items ?? []"
               :key="item.chunk_id"
               class="memory-lineage-card"
             >

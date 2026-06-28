@@ -11,6 +11,7 @@ import {
   fetchRagHealth,
   fetchReindexJobs,
   fetchRetrievalLogs,
+  hardDeleteChunk,
   ingestMessage,
   reembedChunk,
   reindexEmbeddings,
@@ -29,6 +30,10 @@ import { runtimeConfig } from "../config/runtime";
 
 const props = defineProps<{
   section?: "ingest" | "search" | "chunks" | "reindex" | "eval";
+}>();
+
+const emit = defineEmits<{
+  (event: "rag-data-changed"): void;
 }>();
 
 const ingestText = ref("UniRAG local RAG admin test memory");
@@ -118,6 +123,21 @@ async function refreshChunks(): Promise<void> {
   if (selectedChunkId.value) {
     await selectedChunkQuery.refetch();
   }
+}
+
+async function refreshAdminState(): Promise<void> {
+  await Promise.all([
+    chunksQuery.refetch(),
+    ragHealthQuery.refetch(),
+    reindexJobsQuery.refetch(),
+    retrievalLogsQuery.refetch(),
+    evalQueriesQuery.refetch(),
+    evalRunsQuery.refetch(),
+  ]);
+  if (selectedChunkId.value) {
+    await selectedChunkQuery.refetch();
+  }
+  emit("rag-data-changed");
 }
 
 async function refreshRetrievalLogs(): Promise<void> {
@@ -344,7 +364,38 @@ async function deleteSelectedChunk(): Promise<void> {
     selectedChunkId.value = "";
     editContent.value = "";
     setMessage("Chunk soft-deleted.");
-    await refreshChunks();
+    await refreshAdminState();
+  } catch (error) {
+    setError(error);
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+async function hardDeleteSelectedChunk(): Promise<void> {
+  if (!selectedChunkId.value) {
+    setError("Select a chunk first.");
+    return;
+  }
+  const confirmed = window.confirm(
+    `Permanently delete chunk ${selectedChunkId.value}? This removes the chunk and its embeddings and cannot be undone.`,
+  );
+  if (!confirmed) {
+    return;
+  }
+  isWorking.value = true;
+  try {
+    const result = await hardDeleteChunk(
+      runtimeConfig.apiBaseUrl,
+      selectedChunkId.value,
+    );
+    if (!result.ok) {
+      throw new Error(result.message ?? "Permanent delete failed.");
+    }
+    selectedChunkId.value = "";
+    editContent.value = "";
+    setMessage("Chunk permanently deleted.");
+    await refreshAdminState();
   } catch (error) {
     setError(error);
   } finally {
@@ -624,6 +675,9 @@ async function deleteSelectedChunk(): Promise<void> {
             </button>
             <button type="button" class="danger" :disabled="isWorking" @click="deleteSelectedChunk">
               Soft delete
+            </button>
+            <button type="button" class="danger" :disabled="isWorking" @click="hardDeleteSelectedChunk">
+              Delete permanently
             </button>
           </div>
           <ul class="embedding-list">

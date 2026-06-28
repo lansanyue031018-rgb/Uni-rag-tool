@@ -102,18 +102,20 @@ export function fetchInterfaceCapabilities(
 export function fetchVisualizationChunks(
   baseUrl: string,
   limit = 20,
+  offset = 0,
 ): Promise<VisualizationChunksResponse> {
   return requestJson<VisualizationChunksResponse>(
-    endpoint(baseUrl, `/api/visualization/chunks?limit=${limit}`),
+    endpoint(baseUrl, `/api/visualization/chunks?limit=${limit}&offset=${offset}`),
   );
 }
 
 export function fetchVisualizationGraph(
   baseUrl: string,
   limit = 20,
+  offset = 0,
 ): Promise<VisualizationGraphResponse> {
   return requestJson<VisualizationGraphResponse>(
-    endpoint(baseUrl, `/api/visualization/graph?limit=${limit}`),
+    endpoint(baseUrl, `/api/visualization/graph?limit=${limit}&offset=${offset}`),
   );
 }
 
@@ -211,6 +213,16 @@ export function deleteChunk(
 ): Promise<RagChunkResponse> {
   return sendJson<RagChunkResponse>(
     endpoint(baseUrl, `/api/chunks/${chunkId}`),
+    "DELETE",
+  );
+}
+
+export function hardDeleteChunk(
+  baseUrl: string,
+  chunkId: string,
+): Promise<RagChunkResponse> {
+  return sendJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}/hard`),
     "DELETE",
   );
 }

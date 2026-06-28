@@ -19,11 +19,11 @@ def create_visualization_router(
     router = APIRouter(prefix=prefix, tags=["visualization"])
 
     @router.get("/visualization/chunks")
-    async def visualization_chunks(limit: int = 50) -> dict[str, object]:
-        return service_factory().visualization_chunks(limit=limit)
+    async def visualization_chunks(limit: int = 50, offset: int = 0) -> dict[str, object]:
+        return service_factory().visualization_chunks(limit=limit, offset=offset)
 
     @router.get("/visualization/graph")
-    async def visualization_graph(limit: int = 50) -> dict[str, object]:
-        return service_factory().visualization_graph(limit=limit)
+    async def visualization_graph(limit: int = 50, offset: int = 0) -> dict[str, object]:
+        return service_factory().visualization_graph(limit=limit, offset=offset)
 
     return router

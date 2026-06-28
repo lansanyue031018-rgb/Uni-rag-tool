@@ -155,6 +155,9 @@ export interface VisualizationChunksResponse {
   view_id: "list_chunk_view";
   items: VisualizationChunkItem[];
   count: number;
+  limit?: number;
+  offset?: number;
+  has_more?: boolean;
   message: string;
 }
 
@@ -184,6 +187,9 @@ export interface VisualizationGraphResponse {
     edges: number;
     chunks: number;
   };
+  limit?: number;
+  offset?: number;
+  has_more?: boolean;
   message: string;
 }
 
@@ -293,6 +299,8 @@ export interface RagChunk {
   edited_at: string | null;
   deleted_at: string | null;
   embeddings?: RagEmbeddingRecord[];
+  hard_deleted?: boolean;
+  deleted_embedding_count?: number;
 }
 
 export interface RagChunksResponse {
@@ -307,6 +315,7 @@ export interface RagChunkResponse {
   code?: string;
   message?: string;
   embedding?: Record<string, unknown>;
+  hard_deleted?: boolean;
 }
 
 export interface RagIngestResponse {

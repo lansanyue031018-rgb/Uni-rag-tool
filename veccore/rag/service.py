@@ -551,6 +551,28 @@ class RagService:
             "chunk": chunk,
         }
 
+    def hard_delete_chunk(self, *, chunk_id: str) -> dict[str, object]:
+        chunk = self.store.hard_delete_chunk(chunk_id)
+        if chunk is None:
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND",
+                "message": f"chunk not found: {chunk_id}",
+            }
+        self._audit(
+            action="chunk_hard_delete",
+            target_type="chunk",
+            target_id=chunk_id,
+            metadata={
+                "deleted_embedding_count": chunk.get("deleted_embedding_count", 0),
+            },
+        )
+        return {
+            "ok": True,
+            "chunk": chunk,
+            "hard_deleted": True,
+        }
+
     def reembed_chunk(self, *, chunk_id: str) -> dict[str, object]:
         chunk_result = self.get_chunk(chunk_id=chunk_id)
         if not chunk_result.get("ok"):
@@ -1065,19 +1087,29 @@ class RagService:
             "count": len(logs),
         }
 
-    def visualization_chunks(self, *, limit: int = 50) -> dict[str, object]:
-        items = self.store.list_visualization_chunks(limit=limit)
+    def visualization_chunks(self, *, limit: int = 50, offset: int = 0) -> dict[str, object]:
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        fetched = self.store.list_visualization_chunks(
+            limit=bounded_limit + 1,
+            offset=bounded_offset,
+        )
+        items = fetched[:bounded_limit]
         return {
             "ok": True,
             "type": "list",
             "view_id": "list_chunk_view",
             "items": items,
             "count": len(items),
+            "limit": bounded_limit,
+            "offset": bounded_offset,
+            "has_more": len(fetched) > bounded_limit,
             "message": "read-only chunk, document, raw message, and embedding status view",
         }
 
-    def visualization_graph(self, *, limit: int = 50) -> dict[str, object]:
-        items = self.store.list_visualization_chunks(limit=limit)
+    def visualization_graph(self, *, limit: int = 50, offset: int = 0) -> dict[str, object]:
+        page = self.visualization_chunks(limit=limit, offset=offset)
+        items = page["items"]
         nodes: dict[str, dict[str, object]] = {}
         edges: list[dict[str, object]] = []
 
@@ -1186,6 +1218,9 @@ class RagService:
                 "edges": len(edges),
                 "chunks": len(items),
             },
+            "limit": page["limit"],
+            "offset": page["offset"],
+            "has_more": page["has_more"],
             "message": "minimal lineage graph; full knowledge graph remains coming_soon",
         }
 

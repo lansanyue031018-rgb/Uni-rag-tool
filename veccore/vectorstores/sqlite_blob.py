@@ -1234,9 +1234,11 @@ class SQLiteBlobVectorStore:
         self,
         *,
         limit: int = 50,
+        offset: int = 0,
         include_deleted: bool = True,
     ) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
         deleted_clause = "" if include_deleted else "WHERE chunks.deleted_at IS NULL"
         rows = self._conn.execute(
             f"""
@@ -1276,8 +1278,9 @@ class SQLiteBlobVectorStore:
             GROUP BY chunks.id
             ORDER BY chunks.updated_at DESC, chunks.created_at DESC
             LIMIT ?
+            OFFSET ?
             """,
-            (bounded_limit,),
+            (bounded_limit, bounded_offset),
         ).fetchall()
         return [self._visualization_chunk_row(row) for row in rows]
 
@@ -1427,6 +1430,18 @@ class SQLiteBlobVectorStore:
         )
         self._conn.commit()
         return self.get_chunk(chunk_id, include_deleted=True)
+
+    def hard_delete_chunk(self, chunk_id: str) -> dict[str, Any] | None:
+        chunk = self.get_chunk(chunk_id, include_deleted=True)
+        if chunk is None:
+            return None
+        embedding_count = len(chunk.get("embeddings", []))
+        with self._conn:
+            self._conn.execute("DELETE FROM embeddings WHERE chunk_id = ?", (chunk_id,))
+            self._conn.execute("DELETE FROM chunks WHERE id = ?", (chunk_id,))
+        chunk["hard_deleted"] = True
+        chunk["deleted_embedding_count"] = embedding_count
+        return chunk
 
     def log_audit(
         self,

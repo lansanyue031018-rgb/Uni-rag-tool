@@ -459,6 +459,30 @@ class RagRuntimeTests(unittest.TestCase):
         search = service.search(query="removable", top_k=1)
         self.assertEqual([], search["results"])
 
+    def test_hard_deleted_chunk_removes_chunk_and_embeddings(self) -> None:
+        service = self.build_service()
+        ingest = service.ingest_demo(texts=["alpha permanent delete memory"])
+        chunk_id = ingest["chunk_ids"][0]
+
+        deleted = service.hard_delete_chunk(chunk_id=chunk_id)
+
+        self.assertTrue(deleted["ok"])
+        self.assertTrue(deleted["hard_deleted"])
+        self.assertEqual(1, deleted["chunk"]["deleted_embedding_count"])
+        self.assertEqual(0, service.list_chunks()["count"])
+        self.assertEqual(0, service.visualization_chunks()["count"])
+        self.assertEqual([], service.search(query="permanent", top_k=1)["results"])
+        chunk_count = service.store._conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE id = ?",
+            (chunk_id,),
+        ).fetchone()[0]
+        embedding_count = service.store._conn.execute(
+            "SELECT COUNT(*) FROM embeddings WHERE chunk_id = ?",
+            (chunk_id,),
+        ).fetchone()[0]
+        self.assertEqual(0, chunk_count)
+        self.assertEqual(0, embedding_count)
+
     def test_visualization_views_show_lineage_and_deleted_status(self) -> None:
         service = self.build_service()
         ingest = service.ingest_message(
@@ -484,6 +508,31 @@ class RagRuntimeTests(unittest.TestCase):
         self.assertEqual("graph_knowledge_view", graph["view_id"])
         self.assertGreaterEqual(graph["count"]["nodes"], 3)
         self.assertIn("full knowledge graph remains coming_soon", graph["message"])
+
+    def test_visualization_views_support_offset_pagination(self) -> None:
+        service = self.build_service()
+        first = service.ingest_demo(texts=["alpha first pagination memory"])
+        second = service.ingest_demo(texts=["beta second pagination memory"])
+
+        first_page = service.visualization_chunks(limit=1, offset=0)
+        second_page = service.visualization_chunks(limit=1, offset=1)
+        second_graph = service.visualization_graph(limit=1, offset=1)
+
+        self.assertEqual(1, first_page["count"])
+        self.assertTrue(first_page["has_more"])
+        self.assertEqual(0, first_page["offset"])
+        self.assertEqual(1, second_page["count"])
+        self.assertEqual(1, second_page["offset"])
+        self.assertNotEqual(
+            first_page["items"][0]["chunk_id"],
+            second_page["items"][0]["chunk_id"],
+        )
+        self.assertIn(
+            second_page["items"][0]["chunk_id"],
+            {first["chunk_ids"][0], second["chunk_ids"][0]},
+        )
+        self.assertEqual(1, second_graph["count"]["chunks"])
+        self.assertEqual(1, second_graph["offset"])
 
 
 class RagApiTests(unittest.TestCase):
@@ -607,6 +656,7 @@ class RagApiTests(unittest.TestCase):
                 audit_logs = client.get("/api/audit/logs")
                 visualization_chunks = client.get("/api/visualization/chunks")
                 visualization_graph = client.get("/api/visualization/graph")
+                hard_delete = client.delete(f"/api/chunks/{chunk_id}/hard")
 
                 self.assertEqual(200, health.status_code)
                 self.assertEqual("ok", health.json()["status"])
@@ -656,6 +706,8 @@ class RagApiTests(unittest.TestCase):
                 self.assertEqual(200, visualization_graph.status_code)
                 self.assertEqual("graph_knowledge_view", visualization_graph.json()["view_id"])
                 self.assertGreaterEqual(visualization_graph.json()["count"]["nodes"], 3)
+                self.assertEqual(200, hard_delete.status_code)
+                self.assertTrue(hard_delete.json()["hard_deleted"])
             finally:
                 service.close()
 

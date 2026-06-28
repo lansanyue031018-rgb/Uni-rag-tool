@@ -540,6 +540,8 @@ describe("ConsoleOverview", () => {
     await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Memory Map");
+    expect(wrapper.text()).toContain("not a full knowledge graph");
+    expect(wrapper.text()).toContain("not a raw-md file browser");
     expect(wrapper.text()).toContain("graph_knowledge_view");
     expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
 
