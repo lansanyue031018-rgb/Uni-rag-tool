@@ -15,6 +15,7 @@ import {
   ingestMessage,
   reembedChunk,
   reindexEmbeddings,
+  restoreChunk,
   runEval,
   searchRag,
   seedEvalQuery,
@@ -22,6 +23,7 @@ import {
 } from "../api/console";
 import type {
   EvalRunResponse,
+  ChunkStatusFilter,
   RagSearchResponse,
   ReindexScope,
   RetrieverId,
@@ -42,6 +44,9 @@ const topK = ref(5);
 const selectedRetriever = ref<RetrieverId>("hybrid_search");
 const selectedChunkId = ref("");
 const editContent = ref("");
+const chunkStatusFilter = ref<ChunkStatusFilter>("all");
+const chunkPage = ref(1);
+const chunkPageSize = 50;
 const reindexScope = ref<ReindexScope>("stale");
 const selectedEvalQueryId = ref("");
 const actionMessage = ref("");
@@ -57,8 +62,19 @@ const ragHealthQuery = useQuery({
 });
 
 const chunksQuery = useQuery({
-  queryKey: ["rag-chunks", runtimeConfig.apiBaseUrl],
-  queryFn: () => fetchChunks(runtimeConfig.apiBaseUrl),
+  queryKey: computed(() => [
+    "rag-chunks",
+    runtimeConfig.apiBaseUrl,
+    chunkStatusFilter.value,
+    chunkPage.value,
+  ]),
+  queryFn: () =>
+    fetchChunks(
+      runtimeConfig.apiBaseUrl,
+      chunkPageSize,
+      (chunkPage.value - 1) * chunkPageSize,
+      chunkStatusFilter.value,
+    ),
 });
 
 const retrievalLogsQuery = useQuery({
@@ -89,11 +105,12 @@ const selectedChunkQuery = useQuery({
     runtimeConfig.apiBaseUrl,
     selectedChunkId.value,
   ]),
-  queryFn: () => fetchChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value),
+  queryFn: () => fetchChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value, true),
   enabled: computed(() => selectedChunkId.value.length > 0),
 });
 
 const selectedChunk = computed(() => selectedChunkQuery.data.value?.chunk);
+const isSelectedDeleted = computed(() => Boolean(selectedChunk.value?.deleted_at));
 const runtimeModules = computed(() => ragHealthQuery.data.value?.modules ?? {});
 const embeddingIndex = computed(() => ragHealthQuery.data.value?.embedding_index);
 
@@ -107,6 +124,10 @@ watch(
     editContent.value = content ?? "";
   },
 );
+
+watch(chunkStatusFilter, () => {
+  chunkPage.value = 1;
+});
 
 function setMessage(message: string): void {
   actionMessage.value = message;
@@ -122,6 +143,16 @@ async function refreshChunks(): Promise<void> {
   await chunksQuery.refetch();
   if (selectedChunkId.value) {
     await selectedChunkQuery.refetch();
+  }
+}
+
+function previousChunkPage(): void {
+  chunkPage.value = Math.max(1, chunkPage.value - 1);
+}
+
+function nextChunkPage(): void {
+  if (chunksQuery.data.value?.has_more) {
+    chunkPage.value += 1;
   }
 }
 
@@ -361,9 +392,27 @@ async function deleteSelectedChunk(): Promise<void> {
     if (!result.ok) {
       throw new Error(result.message ?? "Delete failed.");
     }
-    selectedChunkId.value = "";
-    editContent.value = "";
     setMessage("Chunk soft-deleted.");
+    await refreshAdminState();
+  } catch (error) {
+    setError(error);
+  } finally {
+    isWorking.value = false;
+  }
+}
+
+async function restoreSelectedChunk(): Promise<void> {
+  if (!selectedChunkId.value) {
+    setError("Select a chunk first.");
+    return;
+  }
+  isWorking.value = true;
+  try {
+    const result = await restoreChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value);
+    if (!result.ok) {
+      throw new Error(result.message ?? "Restore failed.");
+    }
+    setMessage("Chunk restored; re-embedding is required before semantic retrieval.");
     await refreshAdminState();
   } catch (error) {
     setError(error);
@@ -412,7 +461,7 @@ async function hardDeleteSelectedChunk(): Promise<void> {
         <h2>RAG admin panel</h2>
       </div>
       <span class="module-summary">
-        {{ chunksQuery.data.value?.count ?? 0 }} active chunks
+        {{ chunksQuery.data.value?.count ?? 0 }} {{ chunksQuery.data.value?.status ?? chunkStatusFilter }} chunks
       </span>
     </div>
 
@@ -634,9 +683,37 @@ async function hardDeleteSelectedChunk(): Promise<void> {
 
       <article v-if="isSection('chunks')" class="rag-tool-card chunk-list-card">
         <h3>Chunks</h3>
-        <button type="button" :disabled="chunksQuery.isFetching.value" @click="refreshChunks">
-          Refresh chunks
-        </button>
+        <div class="chunk-filter-row">
+          <label>
+            Status
+            <select v-model="chunkStatusFilter" aria-label="Chunk status filter">
+              <option value="all">All chunks</option>
+              <option value="active">Active chunks</option>
+              <option value="embedded">Embedded</option>
+              <option value="needs_embedding">Needs embedding</option>
+              <option value="stale">Stale embeddings</option>
+              <option value="deleted">Soft-deleted</option>
+            </select>
+          </label>
+          <button type="button" :disabled="chunksQuery.isFetching.value" @click="refreshChunks">
+            Refresh chunks
+          </button>
+        </div>
+        <div class="chunk-filter-row">
+          <button type="button" :disabled="chunkPage <= 1" @click="previousChunkPage">
+            Previous page
+          </button>
+          <span>
+            Page {{ chunkPage }} / offset {{ chunksQuery.data.value?.offset ?? (chunkPage - 1) * chunkPageSize }}
+          </span>
+          <button
+            type="button"
+            :disabled="!chunksQuery.data.value?.has_more"
+            @click="nextChunkPage"
+          >
+            Next page
+          </button>
+        </div>
         <div class="chunk-list">
           <button
             v-for="chunk in chunksQuery.data.value?.chunks ?? []"
@@ -667,14 +744,17 @@ async function hardDeleteSelectedChunk(): Promise<void> {
           </p>
           <textarea v-model="editContent" rows="10" aria-label="Chunk content" />
           <div class="chunk-actions">
-            <button type="button" :disabled="isWorking" @click="saveChunk">
+            <button type="button" :disabled="isWorking || isSelectedDeleted" @click="saveChunk">
               Save edit
             </button>
-            <button type="button" :disabled="isWorking" @click="reembedSelectedChunk">
+            <button type="button" :disabled="isWorking || isSelectedDeleted" @click="reembedSelectedChunk">
               Re-embed
             </button>
-            <button type="button" class="danger" :disabled="isWorking" @click="deleteSelectedChunk">
+            <button type="button" class="danger" :disabled="isWorking || isSelectedDeleted" @click="deleteSelectedChunk">
               Soft delete
+            </button>
+            <button type="button" :disabled="isWorking || !isSelectedDeleted" @click="restoreSelectedChunk">
+              Restore
             </button>
             <button type="button" class="danger" :disabled="isWorking" @click="hardDeleteSelectedChunk">
               Delete permanently

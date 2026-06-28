@@ -1284,9 +1284,16 @@ class SQLiteBlobVectorStore:
         ).fetchall()
         return [self._visualization_chunk_row(row) for row in rows]
 
-    def list_chunks(self, *, limit: int = 50, include_deleted: bool = False) -> list[dict[str, Any]]:
+    def list_chunks(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        status: str = "active",
+    ) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 200))
-        deleted_clause = "" if include_deleted else "WHERE chunks.deleted_at IS NULL"
+        bounded_offset = max(0, int(offset))
+        where_clause = self._chunk_status_where_clause(status)
         rows = self._conn.execute(
             f"""
             SELECT
@@ -1313,12 +1320,13 @@ class SQLiteBlobVectorStore:
                 SUM(CASE WHEN embeddings.status = 'stale' THEN 1 ELSE 0 END) AS stale_count
             FROM chunks
             LEFT JOIN embeddings ON embeddings.chunk_id = chunks.id
-            {deleted_clause}
+            {where_clause}
             GROUP BY chunks.id
             ORDER BY chunks.updated_at DESC, chunks.created_at DESC
             LIMIT ?
+            OFFSET ?
             """,
-            (bounded_limit,),
+            (bounded_limit, bounded_offset),
         ).fetchall()
         return [self._chunk_summary(row) for row in rows]
 
@@ -1431,6 +1439,31 @@ class SQLiteBlobVectorStore:
         self._conn.commit()
         return self.get_chunk(chunk_id, include_deleted=True)
 
+    def restore_chunk(self, chunk_id: str) -> dict[str, Any] | None:
+        now = utc_now()
+        cursor = self._conn.execute(
+            """
+            UPDATE chunks
+            SET status = 'needs_embedding',
+                updated_at = ?,
+                deleted_at = NULL
+            WHERE id = ? AND deleted_at IS NOT NULL
+            """,
+            (now, chunk_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        self._conn.execute(
+            """
+            UPDATE embeddings
+            SET status = 'stale', updated_at = ?
+            WHERE chunk_id = ?
+            """,
+            (now, chunk_id),
+        )
+        self._conn.commit()
+        return self.get_chunk(chunk_id)
+
     def hard_delete_chunk(self, chunk_id: str) -> dict[str, Any] | None:
         chunk = self.get_chunk(chunk_id, include_deleted=True)
         if chunk is None:
@@ -1538,6 +1571,26 @@ class SQLiteBlobVectorStore:
             "edited_at": row["edited_at"],
             "deleted_at": row["deleted_at"],
         }
+
+    def _chunk_status_where_clause(self, status: str) -> str:
+        clean_status = status.strip()
+        if clean_status == "all":
+            return ""
+        if clean_status == "deleted":
+            return "WHERE chunks.deleted_at IS NOT NULL"
+        if clean_status == "embedded":
+            return "WHERE chunks.deleted_at IS NULL AND chunks.status = 'embedded'"
+        if clean_status == "needs_embedding":
+            return "WHERE chunks.deleted_at IS NULL AND chunks.status = 'needs_embedding'"
+        if clean_status == "stale":
+            return (
+                "WHERE chunks.deleted_at IS NULL AND "
+                "(chunks.status = 'needs_embedding' OR EXISTS ("
+                "SELECT 1 FROM embeddings stale_embeddings "
+                "WHERE stale_embeddings.chunk_id = chunks.id "
+                "AND stale_embeddings.status = 'stale'))"
+            )
+        return "WHERE chunks.deleted_at IS NULL"
 
     def _chunk_detail(self, row: sqlite3.Row) -> dict[str, Any]:
         summary = self._chunk_summary(

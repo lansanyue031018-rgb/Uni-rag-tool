@@ -233,6 +233,13 @@ export type RetrieverId =
   | "semantic_search"
   | "fallback_keyword_only"
   | "hybrid_search";
+export type ChunkStatusFilter =
+  | "active"
+  | "all"
+  | "embedded"
+  | "needs_embedding"
+  | "stale"
+  | "deleted";
 
 export interface ReindexJob {
   job_id: string;
@@ -307,6 +314,10 @@ export interface RagChunksResponse {
   ok: boolean;
   chunks: RagChunk[];
   count: number;
+  limit?: number;
+  offset?: number;
+  status?: ChunkStatusFilter;
+  has_more?: boolean;
 }
 
 export interface RagChunkResponse {

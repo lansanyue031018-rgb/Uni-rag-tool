@@ -118,12 +118,33 @@ def create_rag_router(
         return service_factory().list_audit_logs(limit=limit)
 
     @router.get("/chunks")
-    async def list_chunks(limit: int = 50) -> dict[str, object]:
-        return service_factory().list_chunks(limit=limit)
+    async def list_chunks(
+        limit: int = 50,
+        offset: int = 0,
+        status: Literal[
+            "active",
+            "all",
+            "embedded",
+            "needs_embedding",
+            "stale",
+            "deleted",
+        ] = "active",
+    ) -> dict[str, object]:
+        return service_factory().list_chunks(
+            limit=limit,
+            offset=offset,
+            status=status,
+        )
 
     @router.get("/chunks/{chunk_id}")
-    async def get_chunk(chunk_id: str) -> dict[str, object]:
-        return service_factory().get_chunk(chunk_id=chunk_id)
+    async def get_chunk(
+        chunk_id: str,
+        include_deleted: bool = False,
+    ) -> dict[str, object]:
+        return service_factory().get_chunk(
+            chunk_id=chunk_id,
+            include_deleted=include_deleted,
+        )
 
     @router.patch("/chunks/{chunk_id}")
     async def update_chunk(chunk_id: str, body: ChunkUpdateBody) -> dict[str, object]:
@@ -132,6 +153,10 @@ def create_rag_router(
     @router.delete("/chunks/{chunk_id}")
     async def delete_chunk(chunk_id: str) -> dict[str, object]:
         return service_factory().delete_chunk(chunk_id=chunk_id)
+
+    @router.post("/chunks/{chunk_id}/restore")
+    async def restore_chunk(chunk_id: str) -> dict[str, object]:
+        return service_factory().restore_chunk(chunk_id=chunk_id)
 
     @router.delete("/chunks/{chunk_id}/hard")
     async def hard_delete_chunk(chunk_id: str) -> dict[str, object]:

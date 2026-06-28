@@ -20,6 +20,7 @@ import {
   ingestMessage,
   reembedChunk,
   reindexEmbeddings,
+  restoreChunk,
   runEval,
   searchRag,
   seedEvalQuery,
@@ -153,6 +154,7 @@ describe("Console API", () => {
     );
     await fetchEvalRuns("http://127.0.0.1:8765");
     await deleteChunk("http://127.0.0.1:8765", "chunk_1");
+    await restoreChunk("http://127.0.0.1:8765", "chunk_1");
     await hardDeleteChunk("http://127.0.0.1:8765", "chunk_1");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -193,12 +195,12 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       5,
-      "http://127.0.0.1:8765/api/chunks?limit=50",
+      "http://127.0.0.1:8765/api/chunks?limit=50&offset=0&status=active",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       6,
-      "http://127.0.0.1:8765/api/chunks/chunk_1",
+      "http://127.0.0.1:8765/api/chunks/chunk_1?include_deleted=false",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -268,6 +270,11 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       16,
+      "http://127.0.0.1:8765/api/chunks/chunk_1/restore",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      17,
       "http://127.0.0.1:8765/api/chunks/chunk_1/hard",
       expect.objectContaining({ method: "DELETE" }),
     );

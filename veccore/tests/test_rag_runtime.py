@@ -459,6 +459,36 @@ class RagRuntimeTests(unittest.TestCase):
         search = service.search(query="removable", top_k=1)
         self.assertEqual([], search["results"])
 
+    def test_chunk_admin_can_list_paginate_and_restore_deleted_chunks(self) -> None:
+        service = self.build_service()
+        first = service.ingest_demo(texts=["alpha admin deleted memory"])
+        second = service.ingest_demo(texts=["beta admin active memory"])
+        deleted_chunk_id = first["chunk_ids"][0]
+        active_chunk_id = second["chunk_ids"][0]
+
+        service.delete_chunk(chunk_id=deleted_chunk_id)
+
+        active = service.list_chunks(status="active", limit=1, offset=0)
+        all_first_page = service.list_chunks(status="all", limit=1, offset=0)
+        all_second_page = service.list_chunks(status="all", limit=1, offset=1)
+        deleted = service.list_chunks(status="deleted")
+        detail = service.get_chunk(chunk_id=deleted_chunk_id, include_deleted=True)
+        restored = service.restore_chunk(chunk_id=deleted_chunk_id)
+
+        self.assertEqual(1, active["count"])
+        self.assertEqual(active_chunk_id, active["chunks"][0]["chunk_id"])
+        self.assertEqual(1, all_first_page["count"])
+        self.assertTrue(all_first_page["has_more"])
+        self.assertEqual(1, all_second_page["offset"])
+        self.assertEqual(1, deleted["count"])
+        self.assertEqual(deleted_chunk_id, deleted["chunks"][0]["chunk_id"])
+        self.assertTrue(detail["ok"])
+        self.assertEqual("deleted", detail["chunk"]["status"])
+        self.assertTrue(restored["ok"])
+        self.assertEqual("needs_embedding", restored["chunk"]["status"])
+        self.assertIsNone(restored["chunk"]["deleted_at"])
+        self.assertEqual(2, service.list_chunks(status="active")["count"])
+
     def test_hard_deleted_chunk_removes_chunk_and_embeddings(self) -> None:
         service = self.build_service()
         ingest = service.ingest_demo(texts=["alpha permanent delete memory"])
@@ -562,6 +592,45 @@ class RagApiTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM raw_messages"
                 ).fetchone()[0]
                 self.assertEqual(0, raw_count)
+            finally:
+                service.close()
+
+    def test_chunk_admin_api_lists_deleted_chunks_and_restores_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "api.db")),
+                embedder=FakeEmbedder(),
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                app = FastAPI()
+                app.include_router(create_rag_router(lambda: service))
+                client = TestClient(app)
+
+                ingest = client.post(
+                    "/api/ingest/demo",
+                    json={"texts": ["alpha admin API deleted memory"]},
+                )
+                chunk_id = ingest.json()["chunk_ids"][0]
+                soft_delete = client.delete(f"/api/chunks/{chunk_id}")
+                active = client.get("/api/chunks?status=active")
+                deleted = client.get("/api/chunks?status=deleted")
+                deleted_detail = client.get(
+                    f"/api/chunks/{chunk_id}?include_deleted=true"
+                )
+                restore = client.post(f"/api/chunks/{chunk_id}/restore")
+
+                self.assertEqual(200, soft_delete.status_code)
+                self.assertEqual(200, active.status_code)
+                self.assertEqual(0, active.json()["count"])
+                self.assertEqual(200, deleted.status_code)
+                self.assertEqual(1, deleted.json()["count"])
+                self.assertEqual(0, deleted.json()["offset"])
+                self.assertEqual("deleted", deleted.json()["status"])
+                self.assertEqual(200, deleted_detail.status_code)
+                self.assertEqual("deleted", deleted_detail.json()["chunk"]["status"])
+                self.assertEqual(200, restore.status_code)
+                self.assertEqual("needs_embedding", restore.json()["chunk"]["status"])
             finally:
                 service.close()
 

@@ -1,5 +1,6 @@
 import type {
   AuditLogsResponse,
+  ChunkStatusFilter,
   EvalQueriesResponse,
   EvalRunResponse,
   EvalRunsResponse,
@@ -182,17 +183,22 @@ export function fetchAuditLogs(
 export function fetchChunks(
   baseUrl: string,
   limit = 50,
+  offset = 0,
+  status: ChunkStatusFilter = "active",
 ): Promise<RagChunksResponse> {
   return requestJson<RagChunksResponse>(
-    endpoint(baseUrl, `/api/chunks?limit=${limit}`),
+    endpoint(baseUrl, `/api/chunks?limit=${limit}&offset=${offset}&status=${status}`),
   );
 }
 
 export function fetchChunk(
   baseUrl: string,
   chunkId: string,
+  includeDeleted = false,
 ): Promise<RagChunkResponse> {
-  return requestJson<RagChunkResponse>(endpoint(baseUrl, `/api/chunks/${chunkId}`));
+  return requestJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}?include_deleted=${includeDeleted}`),
+  );
 }
 
 export function updateChunk(
@@ -214,6 +220,16 @@ export function deleteChunk(
   return sendJson<RagChunkResponse>(
     endpoint(baseUrl, `/api/chunks/${chunkId}`),
     "DELETE",
+  );
+}
+
+export function restoreChunk(
+  baseUrl: string,
+  chunkId: string,
+): Promise<RagChunkResponse> {
+  return sendJson<RagChunkResponse>(
+    endpoint(baseUrl, `/api/chunks/${chunkId}/restore`),
+    "POST",
   );
 }
 

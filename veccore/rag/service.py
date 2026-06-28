@@ -479,16 +479,52 @@ class RagService:
             handle.write("\n```\n\n")
         return str(archive_path)
 
-    def list_chunks(self, *, limit: int = 50) -> dict[str, object]:
-        chunks = self.store.list_chunks(limit=limit)
+    def list_chunks(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        status: str = "active",
+    ) -> dict[str, object]:
+        clean_status = status.strip() or "active"
+        if clean_status not in {
+            "active",
+            "all",
+            "embedded",
+            "needs_embedding",
+            "stale",
+            "deleted",
+        }:
+            return {
+                "ok": False,
+                "code": "INVALID_CHUNK_STATUS",
+                "message": "status must be one of: active, all, embedded, needs_embedding, stale, deleted",
+            }
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        fetched = self.store.list_chunks(
+            limit=bounded_limit + 1,
+            offset=bounded_offset,
+            status=clean_status,
+        )
+        chunks = fetched[:bounded_limit]
         return {
             "ok": True,
             "chunks": chunks,
             "count": len(chunks),
+            "limit": bounded_limit,
+            "offset": bounded_offset,
+            "status": clean_status,
+            "has_more": len(fetched) > bounded_limit,
         }
 
-    def get_chunk(self, *, chunk_id: str) -> dict[str, object]:
-        chunk = self.store.get_chunk(chunk_id)
+    def get_chunk(
+        self,
+        *,
+        chunk_id: str,
+        include_deleted: bool = False,
+    ) -> dict[str, object]:
+        chunk = self.store.get_chunk(chunk_id, include_deleted=include_deleted)
         if chunk is None:
             return {
                 "ok": False,
@@ -549,6 +585,28 @@ class RagService:
         return {
             "ok": True,
             "chunk": chunk,
+        }
+
+    def restore_chunk(self, *, chunk_id: str) -> dict[str, object]:
+        chunk = self.store.restore_chunk(chunk_id)
+        if chunk is None:
+            return {
+                "ok": False,
+                "code": "CHUNK_NOT_FOUND_OR_NOT_DELETED",
+                "message": f"deleted chunk not found: {chunk_id}",
+            }
+        self._audit(
+            action="chunk_restore",
+            target_type="chunk",
+            target_id=chunk_id,
+        )
+        return {
+            "ok": True,
+            "chunk": chunk,
+            "embedding": {
+                "status": "stale",
+                "message": "restored chunk requires re-embedding before semantic retrieval",
+            },
         }
 
     def hard_delete_chunk(self, *, chunk_id: str) -> dict[str, object]:
