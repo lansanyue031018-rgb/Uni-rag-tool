@@ -143,16 +143,17 @@ class SQLiteGraphRagStore:
     ) -> dict[str, Any]:
         now = utc_now()
         job_id = f"graph_import_{uuid4().hex}"
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO graph_import_jobs
+                (job_id, source, status, node_count, edge_count, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (job_id, source, "running", 0, 0, now),
+            )
         try:
             with self._conn:
-                self._conn.execute(
-                    """
-                    INSERT INTO graph_import_jobs
-                    (job_id, source, status, node_count, edge_count, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (job_id, source, "running", 0, 0, now),
-                )
                 imported_nodes = [self._upsert_node(node, source, now) for node in nodes]
                 imported_edges = [self._upsert_edge(edge, source, now) for edge in edges]
                 self._conn.execute(
@@ -278,6 +279,8 @@ class SQLiteGraphRagStore:
         return self._edge_from_row(row) if row else None
 
     def list_nodes(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         rows = self._conn.execute(
             """
             SELECT * FROM graph_nodes
@@ -297,6 +300,8 @@ class SQLiteGraphRagStore:
         }
 
     def list_edges(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         rows = self._conn.execute(
             """
             SELECT * FROM graph_edges

@@ -87,6 +87,73 @@ class GraphRagApiTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_failed_structured_import_records_failed_job(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                with self.assertRaisesRegex(ValueError, "must reference existing nodes"):
+                    service.import_structured(
+                        source="unit-test-failure",
+                        nodes=[],
+                        edges=[
+                            {
+                                "edge_id": "bad_edge",
+                                "source_node_id": "missing_a",
+                                "target_node_id": "missing_b",
+                                "relation_type": "missing_relation",
+                            }
+                        ],
+                    )
+                row = service.store._conn.execute(
+                    """
+                    SELECT status, edge_count, error_message
+                    FROM graph_import_jobs
+                    WHERE source = ?
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    ("unit-test-failure",),
+                ).fetchone()
+
+                self.assertIsNotNone(row)
+                self.assertEqual("failed", row["status"])
+                self.assertEqual(0, row["edge_count"])
+                self.assertIn("must reference existing nodes", row["error_message"])
+            finally:
+                service.close()
+
+    def test_nodes_and_edges_lists_clamp_pagination_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                service.import_structured(
+                    source="pagination-test",
+                    nodes=[
+                        {"node_id": "node_a", "name": "A"},
+                        {"node_id": "node_b", "name": "B"},
+                    ],
+                    edges=[
+                        {
+                            "edge_id": "edge_a_b",
+                            "source_node_id": "node_a",
+                            "target_node_id": "node_b",
+                            "relation_type": "relates_to",
+                        }
+                    ],
+                )
+
+                nodes = service.list_nodes(limit=1000, offset=-50)
+                edges = service.list_edges(limit=0, offset=-1)
+
+                self.assertEqual(200, nodes["limit"])
+                self.assertEqual(0, nodes["offset"])
+                self.assertEqual(2, nodes["count"])
+                self.assertEqual(1, edges["limit"])
+                self.assertEqual(0, edges["offset"])
+                self.assertEqual(1, edges["count"])
+            finally:
+                service.close()
+
     def test_graph_rag_api_exposes_health_import_nodes_and_edges(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             service = self.build_graph_service(tmpdir)

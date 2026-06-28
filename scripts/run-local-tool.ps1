@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $WebRoot = Join-Path $Root "apps\console-web"
 $DefaultDbPath = Join-Path $Root "data\sqlite\rag-demo.db"
+$DefaultGraphDbPath = Join-Path $Root "data\sqlite\graph-rag.db"
 $DefaultRawMdDir = Join-Path $Root "data\raw-md"
 
 . (Join-Path $PSScriptRoot "load-env.ps1") -Root $Root -SkipLocalEnv
@@ -24,6 +25,7 @@ Require-Command python
 Require-Command npm
 
 $env:VECCORE_RAG_DB_PATH = $DefaultDbPath
+$env:VECCORE_GRAPH_RAG_DB_PATH = $DefaultGraphDbPath
 $env:VECCORE_RAW_MD_DIR = $DefaultRawMdDir
 if (-not $env:VECCORE_CHUNK_SIZE) {
     $env:VECCORE_CHUNK_SIZE = "1200"
@@ -33,6 +35,7 @@ if (-not $env:VECCORE_CHUNK_OVERLAP) {
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path $env:VECCORE_RAG_DB_PATH) | Out-Null
+New-Item -ItemType Directory -Force -Path (Split-Path $env:VECCORE_GRAPH_RAG_DB_PATH) | Out-Null
 New-Item -ItemType Directory -Force -Path $env:VECCORE_RAW_MD_DIR | Out-Null
 
 if (-not $SkipInstall) {
@@ -55,9 +58,10 @@ $ApiBase = "http://${HostAddress}:$ApiPort"
 $WebBase = "http://${HostAddress}:$WebPort"
 
 $BackendJob = Start-Job -Name "unirag-api" -ScriptBlock {
-    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $RawMdDirValue, $ChunkSizeValue, $ChunkOverlapValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
+    param($RootPath, $HostAddressValue, $ApiPortValue, $DbPathValue, $GraphDbPathValue, $RawMdDirValue, $ChunkSizeValue, $ChunkOverlapValue, $EmbeddingApiBase, $EmbeddingApiKey, $EmbeddingModel, $EmbeddingTimeoutSeconds)
     Set-Location $RootPath
     $env:VECCORE_RAG_DB_PATH = $DbPathValue
+    $env:VECCORE_GRAPH_RAG_DB_PATH = $GraphDbPathValue
     $env:VECCORE_RAW_MD_DIR = $RawMdDirValue
     $env:VECCORE_CHUNK_SIZE = $ChunkSizeValue
     $env:VECCORE_CHUNK_OVERLAP = $ChunkOverlapValue
@@ -66,7 +70,7 @@ $BackendJob = Start-Job -Name "unirag-api" -ScriptBlock {
     $env:VECCORE_EMBEDDING_MODEL = $EmbeddingModel
     $env:VECCORE_EMBEDDING_TIMEOUT_SECONDS = $EmbeddingTimeoutSeconds
     python -m uvicorn veccore.console_api.app:app --host $HostAddressValue --port $ApiPortValue
-} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECCORE_RAG_DB_PATH, $env:VECCORE_RAW_MD_DIR, $env:VECCORE_CHUNK_SIZE, $env:VECCORE_CHUNK_OVERLAP, $env:VECCORE_EMBEDDING_API_BASE, $env:VECCORE_EMBEDDING_API_KEY, $env:VECCORE_EMBEDDING_MODEL, $env:VECCORE_EMBEDDING_TIMEOUT_SECONDS
+} -ArgumentList $Root, $HostAddress, $ApiPort, $env:VECCORE_RAG_DB_PATH, $env:VECCORE_GRAPH_RAG_DB_PATH, $env:VECCORE_RAW_MD_DIR, $env:VECCORE_CHUNK_SIZE, $env:VECCORE_CHUNK_OVERLAP, $env:VECCORE_EMBEDDING_API_BASE, $env:VECCORE_EMBEDDING_API_KEY, $env:VECCORE_EMBEDDING_MODEL, $env:VECCORE_EMBEDDING_TIMEOUT_SECONDS
 
 try {
     $Ready = $false
@@ -95,6 +99,7 @@ try {
     Write-Host "  API: $ApiBase"
     Write-Host "  Web: $WebBase"
     Write-Host "  DB : $env:VECCORE_RAG_DB_PATH"
+    Write-Host "  Graph DB : $env:VECCORE_GRAPH_RAG_DB_PATH"
     Write-Host ""
     Start-Process $WebBase
     Read-Host "Press Enter to stop UniRAG"
