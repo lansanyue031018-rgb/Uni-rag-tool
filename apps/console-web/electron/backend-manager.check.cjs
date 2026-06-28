@@ -60,7 +60,7 @@ test("resolveBackendRoot uses packaged resources backend directory", () => {
   );
 });
 
-test("resolveConfig normalizes local data paths", () => {
+test("resolveConfig pins local development data paths to source data directory", () => {
   const electronDir = path.join(__dirname);
   const config = resolveConfig({
     electronDir,
@@ -71,9 +71,37 @@ test("resolveConfig normalizes local data paths", () => {
     isPackaged: false,
     resourcesPath: "unused",
   });
+  const sourceRoot = path.resolve(electronDir, "..", "..", "..");
   assert.equal(config.baseUrl, "http://127.0.0.1:8765");
-  assert.equal(path.isAbsolute(config.env.VECCORE_RAG_DB_PATH), true);
-  assert.equal(path.isAbsolute(config.env.VECCORE_RAW_MD_DIR), true);
+  assert.equal(
+    config.env.VECCORE_RAG_DB_PATH,
+    path.join(sourceRoot, "data", "sqlite", "rag-demo.db"),
+  );
+  assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(sourceRoot, "data", "raw-md"));
+});
+
+test("resolveConfig ignores local .env during local development", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unirag-local-env-"));
+  const electronDir = path.join(root, "apps", "console-web", "electron");
+  fs.mkdirSync(electronDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".env"),
+    "VECCORE_RAG_DB_PATH=data/sqlite/from-env.db\nVECCORE_RAW_MD_DIR=data/from-env-raw-md\n",
+    "utf8",
+  );
+
+  const config = resolveConfig({
+    electronDir,
+    env: {},
+    isPackaged: false,
+    resourcesPath: "unused",
+  });
+
+  assert.equal(
+    config.env.VECCORE_RAG_DB_PATH,
+    path.join(root, "data", "sqlite", "rag-demo.db"),
+  );
+  assert.equal(config.env.VECCORE_RAW_MD_DIR, path.join(root, "data", "raw-md"));
 });
 
 test("ensureRuntimeLayout creates packaged user runtime env", () => {

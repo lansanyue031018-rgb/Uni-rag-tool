@@ -1,7 +1,8 @@
 param(
     [string]$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path,
     [string]$RuntimeEnvPath,
-    [string]$PathRoot = $Root
+    [string]$PathRoot = $Root,
+    [switch]$SkipLocalEnv
 )
 
 $EnvPath = Join-Path $Root ".env"
@@ -67,7 +68,9 @@ function Import-EnvFile {
 }
 
 Import-EnvFile -Path $ExamplePath
-Import-EnvFile -Path $EnvPath
+if (-not $SkipLocalEnv) {
+    Import-EnvFile -Path $EnvPath
+}
 if ($RuntimeEnvPath) {
     Import-EnvFile -Path $RuntimeEnvPath
 }

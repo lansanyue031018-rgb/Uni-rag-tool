@@ -22,6 +22,14 @@ Start the backend from the repository root:
 python -m uvicorn veccore.console_api.app:app --host 127.0.0.1 --port 8765
 ```
 
+When the backend is launched manually from the repository root without
+`VECCORE_*` path overrides, it stores development data under the source tree:
+
+```txt
+data/sqlite/rag-demo.db
+data/raw-md/
+```
+
 Start the frontend in another terminal:
 
 ```powershell
@@ -35,7 +43,7 @@ Open `http://127.0.0.1:5173`. Vite proxies `/health` and `/api` to
 
 ## Configuration
 
-Copy values from `.env.example` into a local `.env` when an override is
+Frontend-only Vite overrides can be placed in `apps/console-web/.env` when
 needed:
 
 ```env
@@ -47,6 +55,10 @@ VITE_API_PROXY_TARGET=http://127.0.0.1:8765
 - Set it to an explicit origin when the frontend and API are served separately.
 - A future Electron preload can inject `window.uniragDesktop.apiBaseUrl`, which
   has priority over the Vite environment value.
+
+Packaged desktop builds and the MCP stdio server share the runtime root at
+`%APPDATA%/UniRAG Local Tool`. Development launchers intentionally use the
+source tree `data/` directory instead.
 
 ## Verification
 

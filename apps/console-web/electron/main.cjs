@@ -6,6 +6,10 @@ const { createBackendManager } = require("./backend-manager.cjs");
 const isDev = process.env.VITE_DEV_SERVER_URL || process.env.UNIRAG_DEV_SERVER_URL;
 let backendManager;
 
+function defaultPackagedUserDataDir() {
+  return path.join(app.getPath("appData"), "UniRAG Local Tool");
+}
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -44,12 +48,12 @@ function backendErrorHtml(error) {
   </head>
   <body>
     <main>
-      <h1>UniRAG 后端启动失败</h1>
-      <p>Electron 已启动，但本�?FastAPI 后端没有就绪�?/p>
+      <h1>UniRAG backend failed to start</h1>
+      <p>Electron is running, but the local FastAPI backend is not ready.</p>
       <pre>${message}</pre>
-      <p>可先在项目根目录手动验证�?/p>
+      <p>You can verify the backend manually from the project root:</p>
       <code>python -m uvicorn veccore.console_api.app:app --host 127.0.0.1 --port 8765</code>
-      <p>后端日志位于 Electron userData 目录下的 <code>logs/backend.log</code>�?/p>
+      <p>Backend logs are written to <code>logs/backend.log</code> under the UniRAG user data directory.</p>
     </main>
   </body>
 </html>`;
@@ -103,12 +107,13 @@ function createErrorWindow(error) {
 }
 
 app.whenReady().then(async () => {
-  const userDataDir = process.env.UNIRAG_USER_DATA_DIR || app.getPath("userData");
+  const userDataDir = app.isPackaged
+    ? process.env.UNIRAG_USER_DATA_DIR || defaultPackagedUserDataDir()
+    : undefined;
   backendManager = createBackendManager({
     electronDir: __dirname,
     env: process.env,
     isPackaged: app.isPackaged,
-    logDir: path.join(userDataDir, "logs"),
     resourcesPath: process.resourcesPath,
     userDataDir,
   });

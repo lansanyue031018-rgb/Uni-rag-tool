@@ -9,8 +9,9 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $WebRoot = Join-Path $Root "apps\console-web"
 $DefaultDbPath = Join-Path $Root "data\sqlite\rag-demo.db"
+$DefaultRawMdDir = Join-Path $Root "data\raw-md"
 
-. (Join-Path $PSScriptRoot "load-env.ps1") -Root $Root
+. (Join-Path $PSScriptRoot "load-env.ps1") -Root $Root -SkipLocalEnv
 
 function Require-Command {
     param([string]$Name)
@@ -22,12 +23,8 @@ function Require-Command {
 Require-Command python
 Require-Command npm
 
-if (-not $env:VECCORE_RAG_DB_PATH) {
-    $env:VECCORE_RAG_DB_PATH = $DefaultDbPath
-}
-if (-not $env:VECCORE_RAW_MD_DIR) {
-    $env:VECCORE_RAW_MD_DIR = (Join-Path $Root "data\raw-md")
-}
+$env:VECCORE_RAG_DB_PATH = $DefaultDbPath
+$env:VECCORE_RAW_MD_DIR = $DefaultRawMdDir
 if (-not $env:VECCORE_CHUNK_SIZE) {
     $env:VECCORE_CHUNK_SIZE = "1200"
 }

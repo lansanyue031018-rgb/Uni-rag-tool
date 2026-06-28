@@ -75,14 +75,13 @@ npm ci
 
 ## 3. 配置文件
 
-源码开发态首次使用：
+运行时配置模板：
 
-```powershell
-Copy-Item .env.example .env
-notepad .env
+```txt
+.env.example
 ```
 
-`.env.example` 是默认模板，`.env` 是本机覆盖值。不要提交 `.env`，也不要把真实 key 写进仓库、zip、exe、asar 或 installer。
+`.env.example` 是正式桌面端和 MCP stdio 首次生成 `runtime.env` 的模板。不要提交真实 key，也不要把真实 key 写进仓库、zip、exe、asar 或 installer；真实 embedding key 应写入用户运行目录中的 `runtime.env`，或通过控制台配置弹窗保存。源码开发态默认使用项目内 `data/`，不依赖本地 `.env` 选择数据路径。
 
 常用配置：
 
@@ -103,7 +102,7 @@ VECCORE_CHUNK_OVERLAP=120
 %APPDATA%\UniRAG Local Tool\config\runtime.env
 ```
 
-embedding key、模型、数据库路径、raw-md 目录等运行时配置写入这个文件，或在系统总览模块配置弹窗中保存。`runtime.env` 的文件位置在控制台中只读展示，不能通过前端修改；可编辑的是 `VECCORE_RAG_DB_PATH`、`VECCORE_RAW_MD_DIR`、embedding key 等字段值。
+embedding key、模型、数据库路径、raw-md 目录等运行时配置写入这个文件，或在系统总览模块配置弹窗中保存。`runtime.env` 的文件位置在控制台中只读展示，不能通过前端修改；可编辑的是 `VECCORE_RAG_DB_PATH`、`VECCORE_RAW_MD_DIR`、embedding key 等字段值。打包后的 exe、installer 安装版和 MCP stdio 默认共用 `%APPDATA%\UniRAG Local Tool` 下的这套运行数据。
 
 ## 4. 本地 Web 控制台
 
@@ -115,7 +114,8 @@ embedding key、模型、数据库路径、raw-md 目录等运行时配置写入
 
 该脚本会：
 
-- 读取 `.env.example` 和 `.env`
+- 读取 `.env.example` 的非私密默认值，但忽略本地 `.env`
+- 固定使用源码项目内 `data/sqlite/rag-demo.db` 和 `data/raw-md`
 - 使用当前 Python 环境安装 `veccore/requirements.txt`
 - 如果 `apps/console-web/node_modules` 不存在，则执行 `npm ci`
 - 启动 FastAPI 后端和 Vite 前端
@@ -224,6 +224,8 @@ npm run dev
 npm run desktop:dev
 ```
 
+`desktop:dev` 和本地 Web 控制台一样使用源码项目内 `data/`，不会使用 `%APPDATA%\@unirag\console-web` 作为后端数据目录。
+
 目录打包，生成 `release/win-unpacked`：
 
 ```powershell
@@ -251,6 +253,8 @@ C:\Program Files\UniRAG Local Tool
   data/raw-md/YYYY-MM-DD.md
   logs/backend.log
 ```
+
+检索日志、audit 操作日志、eval 查询/结果、embedding job、Memory Map / visualization 使用的 raw message、document、chunk、embedding 关系都存储在同一个 SQLite RAG DB 中；raw markdown archive 单独存储在 `data/raw-md/`。
 
 ## 7. REST 快速测试
 

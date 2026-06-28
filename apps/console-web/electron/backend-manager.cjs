@@ -45,13 +45,14 @@ function serializeEnv(values) {
     .join("\n")}\n`;
 }
 
-function readEnvFile(rootDir, runtimeEnvPath) {
+function readEnvFile(rootDir, runtimeEnvPath, options = {}) {
+  const includeLocalEnv = options.includeLocalEnv !== false;
   const envPath = path.join(rootDir, ".env");
   const examplePath = path.join(rootDir, ".env.example");
   const selectedPath =
     runtimeEnvPath && fs.existsSync(runtimeEnvPath)
       ? runtimeEnvPath
-      : fs.existsSync(envPath)
+      : includeLocalEnv && fs.existsSync(envPath)
         ? envPath
         : examplePath;
   if (!fs.existsSync(selectedPath)) {
@@ -106,7 +107,9 @@ function resolveBackendRoot(options) {
 function resolveConfig(options) {
   const backendRoot = resolveBackendRoot(options);
   const layout = ensureRuntimeLayout(options, backendRoot);
-  const envFile = readEnvFile(backendRoot, layout.runtimeEnvPath);
+  const envFile = readEnvFile(backendRoot, layout.runtimeEnvPath, {
+    includeLocalEnv: Boolean(options.isPackaged),
+  });
   const inheritedEnv = options.env || process.env;
   const env = { ...inheritedEnv };
 
@@ -128,6 +131,11 @@ function resolveConfig(options) {
     env.UNIRAG_BACKEND_HEALTH_TIMEOUT_SECONDS ||
       DEFAULT_HEALTH_TIMEOUT_SECONDS,
   );
+
+  if (!options.isPackaged) {
+    env.VECCORE_RAG_DB_PATH = path.join(backendRoot, "data", "sqlite", "rag-demo.db");
+    env.VECCORE_RAW_MD_DIR = path.join(backendRoot, "data", "raw-md");
+  }
 
   const runtimePathRoot = options.isPackaged ? layout.userDataDir : backendRoot;
   normalizeRelativePath(env, "VECCORE_RAG_DB_PATH", runtimePathRoot);
@@ -207,7 +215,7 @@ function appendProcessOutput(stream, logStream) {
 
 function createBackendManager(options) {
   const config = resolveConfig(options);
-  const logDir = options.logDir;
+  const logDir = options.logDir || config.layout.logDir;
   const logPath = path.join(logDir, "backend.log");
   let child = null;
   let startedByElectron = false;
