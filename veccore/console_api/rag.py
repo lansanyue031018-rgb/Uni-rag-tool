@@ -133,6 +133,10 @@ def create_rag_router(
     async def delete_chunk(chunk_id: str) -> dict[str, object]:
         return service_factory().delete_chunk(chunk_id=chunk_id)
 
+    @router.delete("/chunks/{chunk_id}/hard")
+    async def hard_delete_chunk(chunk_id: str) -> dict[str, object]:
+        return service_factory().hard_delete_chunk(chunk_id=chunk_id)
+
     @router.post("/chunks/{chunk_id}/re-embedding")
     async def reembed_chunk(chunk_id: str) -> dict[str, object]:
         return service_factory().reembed_chunk(chunk_id=chunk_id)

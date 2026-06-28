@@ -15,6 +15,7 @@ import {
   fetchRetrievalLogs,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
+  hardDeleteChunk,
   ingestDemoText,
   ingestMessage,
   reembedChunk,
@@ -97,12 +98,12 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
-      "http://127.0.0.1:8765/api/visualization/chunks?limit=20",
+      "http://127.0.0.1:8765/api/visualization/chunks?limit=20&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       4,
-      "http://127.0.0.1:8765/api/visualization/graph?limit=20",
+      "http://127.0.0.1:8765/api/visualization/graph?limit=20&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });
@@ -152,6 +153,7 @@ describe("Console API", () => {
     );
     await fetchEvalRuns("http://127.0.0.1:8765");
     await deleteChunk("http://127.0.0.1:8765", "chunk_1");
+    await hardDeleteChunk("http://127.0.0.1:8765", "chunk_1");
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -262,6 +264,11 @@ describe("Console API", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       15,
       "http://127.0.0.1:8765/api/chunks/chunk_1",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      16,
+      "http://127.0.0.1:8765/api/chunks/chunk_1/hard",
       expect.objectContaining({ method: "DELETE" }),
     );
   });
