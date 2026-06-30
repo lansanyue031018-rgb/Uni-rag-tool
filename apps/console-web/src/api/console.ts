@@ -14,6 +14,7 @@ import type {
   EvalSeedResponse,
   StructuredGraphImportPayload,
   StructuredGraphImportResponse,
+  ActiveStageModuleResponse,
   InterfaceCapabilitiesResponse,
   InterfaceConnectorsResponse,
   ModulesResponse,
@@ -110,6 +111,18 @@ export function updateActivePipeline(
     endpoint(baseUrl, "/api/pipelines/active"),
     "PATCH",
     { profile_id: profileId },
+  );
+}
+
+export function updateActiveStageModule(
+  baseUrl: string,
+  stageId: string,
+  moduleId: string,
+): Promise<ActiveStageModuleResponse> {
+  return sendJson<ActiveStageModuleResponse>(
+    endpoint(baseUrl, `/api/pipelines/active/stages/${stageId}`),
+    "PATCH",
+    { module_id: moduleId },
   );
 }
 

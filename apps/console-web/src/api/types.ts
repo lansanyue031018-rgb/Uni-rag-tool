@@ -78,6 +78,15 @@ export interface ActivePipelineResponse {
   restart_required?: boolean;
 }
 
+export interface ActiveStageModuleResponse {
+  ok: boolean;
+  profile_id: PipelineProfileId | string;
+  stage_id: string;
+  module_id: string;
+  active_profile: PipelineProfile;
+  persisted?: boolean;
+}
+
 export interface PipelineStageContract {
   profile_id: string;
   stage_id: string;

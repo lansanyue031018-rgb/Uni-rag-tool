@@ -55,6 +55,8 @@ class PipelineExecutor:
         if stage is None:
             raise KeyError(stage_id)
         module = self._selected_module(stage)
+        if module is None:
+            raise KeyError(stage_id)
         return StageContract(
             profile_id=profile.profile_id,
             stage_id=stage.stage_id,
@@ -175,7 +177,10 @@ class PipelineExecutor:
         stage: PipelineStage,
         module_id: str | None = None,
     ) -> StageModule | None:
-        selected_id = module_id or stage.selected_module_id
+        selected_id = module_id or self.configuration.selected_module_id(
+            self.configuration.active_profile_id,
+            stage,
+        )
         for module in stage.modules:
             if module.module_id == selected_id:
                 return module

@@ -17,7 +17,7 @@ const healthPayload = {
 const modulesPayload = {
   ok: true,
   category: null,
-  categories: ["embedding", "chunking", "vectorstore", "graph_rag", "agent_connector"],
+  categories: ["embedding", "chunking", "vectorstore", "extraction", "agent_connector"],
   modules: [
     {
       id: "openai_compatible",
@@ -58,7 +58,7 @@ const modulesPayload = {
     {
       id: "graph_rag_store_sqlite",
       name: "Graph RAG SQLite Store",
-      category: "graph_rag",
+      category: "vectorstore",
       status: "experimental",
       description: "Independent SQLite store for graph nodes and edges.",
       config_schema: {},
@@ -67,7 +67,7 @@ const modulesPayload = {
     {
       id: "graph_extractor_llm",
       name: "Graph Extractor LLM",
-      category: "graph_rag",
+      category: "extraction",
       status: "coming_soon",
       description: "Future LLM graph extractor.",
       config_schema: {},
@@ -96,6 +96,66 @@ function pipelinesPayload() {
           implementation_path: "veccore.pipelines.vector_rag.ingest_message",
           description: "Writes raw messages.",
           capabilities: ["text"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "segmentation",
+      name: "Segmentation",
+      order: 20,
+      description: "Chunking.",
+      selected_module_id: "fixed_length_chunker",
+      modules: [
+        {
+          module_id: "fixed_length_chunker",
+          name: "Fixed Length Chunker",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.fixed_length_chunk",
+          description: "Offline deterministic chunker.",
+          capabilities: ["chunk", "offline"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "embedding",
+      name: "Embedding",
+      order: 40,
+      description: "Embedding adapter.",
+      selected_module_id: "openai_compatible_embedding",
+      modules: [
+        {
+          module_id: "openai_compatible_embedding",
+          name: "OpenAI Compatible Embedding",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.embed_chunks",
+          description: "Remote embedding adapter.",
+          capabilities: ["embed"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "store",
+      name: "Store",
+      order: 50,
+      description: "Vector store.",
+      selected_module_id: "sqlite_blob_vectorstore",
+      modules: [
+        {
+          module_id: "sqlite_blob_vectorstore",
+          name: "SQLite BLOB Vector Store",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.store_chunks",
+          description: "Stores chunks and embeddings.",
+          capabilities: ["sqlite", "vector"],
           compatible: true,
           disabled_reason: null,
           config_schema: {},
@@ -857,7 +917,7 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("Active RAG flow: Vector RAG");
     expect(wrapper.text()).toContain("raw_message_ingest");
 
-    await wrapper.findAll("button.module-action")[1].trigger("click");
+    await wrapper.findAll("button.module-action")[3].trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("runtime config");
     expect(wrapper.text()).toContain("Source file:");
