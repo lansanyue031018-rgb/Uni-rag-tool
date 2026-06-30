@@ -20,6 +20,7 @@ import {
   fetchVisualizationGraph,
   importCsvGraph,
   importStructuredGraph,
+  updateActiveStageModule,
   updateActivePipeline,
   updateRuntimeConfig,
 } from "../api/console";
@@ -30,6 +31,7 @@ import type {
   GraphNode,
   GraphNodeNeighborsResponse,
   PipelineProfile,
+  PipelineStageModule,
   RuntimeConfigField,
   VisualizationChunkItem,
   StructuredGraphImportPayload,
@@ -49,6 +51,12 @@ type SectionId =
   | "memory"
   | "interface"
   | "audit";
+
+type ModuleCard = ModuleInfo & {
+  stage_id: string;
+  stage_name: string;
+  selected: boolean;
+};
 
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
@@ -154,7 +162,7 @@ const visualizationChunksQuery = useQuery({
       memoryOffset.value,
     ),
   enabled: computed(
-    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") !== "graph_rag",
+    () => pipelinesQuery.data.value?.active_profile_id === "vector_rag",
   ),
 });
 
@@ -171,7 +179,7 @@ const visualizationGraphQuery = useQuery({
       memoryOffset.value,
     ),
   enabled: computed(
-    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") !== "graph_rag",
+    () => pipelinesQuery.data.value?.active_profile_id === "vector_rag",
   ),
 });
 
@@ -185,7 +193,7 @@ const graphHealthQuery = useQuery({
   queryKey: ["graph-rag-health", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphRagHealth(runtimeConfig.apiBaseUrl),
   enabled: computed(
-    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+    () => pipelinesQuery.data.value?.active_profile_id === "graph_rag",
   ),
 });
 
@@ -193,7 +201,7 @@ const graphNodesQuery = useQuery({
   queryKey: ["graph-rag-nodes", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphNodes(runtimeConfig.apiBaseUrl),
   enabled: computed(
-    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+    () => pipelinesQuery.data.value?.active_profile_id === "graph_rag",
   ),
 });
 
@@ -201,7 +209,7 @@ const graphEdgesQuery = useQuery({
   queryKey: ["graph-rag-edges", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphEdges(runtimeConfig.apiBaseUrl),
   enabled: computed(
-    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+    () => pipelinesQuery.data.value?.active_profile_id === "graph_rag",
   ),
 });
 
@@ -214,7 +222,7 @@ const categoryLabels: Record<string, string> = {
   rerank: "重排节点",
   evaluation: "评估模块",
   visualization: "可视化",
-  graph_rag: "Graph RAG",
+  extraction: "抽取模块",
   agent_connector: "Agent 接入",
   transport_adapter: "传输适配",
 };
@@ -225,21 +233,6 @@ const statusLabels: Record<ModuleStatus, string> = {
   coming_soon: "敬请期待",
   disabled: "已停用",
 };
-
-const categories = computed(() => [
-  "all",
-  ...(modulesQuery.data.value?.categories ?? []),
-]);
-
-const filteredModules = computed(() => {
-  const modules = modulesQuery.data.value?.modules ?? [];
-  if (consoleStore.selectedCategory === "all") {
-    return modules;
-  }
-  return modules.filter(
-    (module) => module.category === consoleStore.selectedCategory,
-  );
-});
 
 const isOffline = computed(() =>
   hasConsoleConnectionError({
@@ -277,6 +270,39 @@ const activePipelineId = computed(
 
 const isGraphPipeline = computed(() => activePipelineId.value === "graph_rag");
 
+function categoryForStage(stageId: string): string {
+  if (stageId === "segmentation") {
+    return "chunking";
+  }
+  if (stageId === "store") {
+    return "vectorstore";
+  }
+  if (stageId === "eval") {
+    return "evaluation";
+  }
+  return stageId;
+}
+
+function moduleCardFromStageModule(
+  module: PipelineStageModule,
+  stageId: string,
+  stageName: string,
+  selectedModuleId: string,
+): ModuleCard {
+  return {
+    id: module.module_id,
+    name: module.name,
+    category: categoryForStage(stageId),
+    status: module.status,
+    description: module.description,
+    config_schema: module.config_schema,
+    capabilities: module.capabilities,
+    stage_id: stageId,
+    stage_name: stageName,
+    selected: module.module_id === selectedModuleId,
+  };
+}
+
 const compatibleStageModules = computed(
   () =>
     activePipeline.value?.stages.flatMap((stage) =>
@@ -290,6 +316,36 @@ const compatibleStageModules = computed(
         })),
     ) ?? [],
 );
+
+const visiblePipelineModules = computed<ModuleCard[]>(
+  () =>
+    activePipeline.value?.stages.flatMap((stage) =>
+      stage.modules
+        .filter((module) => module.compatible)
+        .map((module) =>
+          moduleCardFromStageModule(
+            module,
+            stage.stage_id,
+            stage.name,
+            stage.selected_module_id,
+          ),
+        ),
+    ) ?? [],
+);
+
+const categories = computed(() => [
+  "all",
+  ...Array.from(new Set(visiblePipelineModules.value.map((module) => module.category))).sort(),
+]);
+
+const filteredModules = computed(() => {
+  if (consoleStore.selectedCategory === "all") {
+    return visiblePipelineModules.value;
+  }
+  return visiblePipelineModules.value.filter(
+    (module) => module.category === consoleStore.selectedCategory,
+  );
+});
 
 const selectedConfigFields = computed<RuntimeConfigField[]>(() => {
   const moduleId = selectedConfigModule.value?.id;
@@ -349,6 +405,22 @@ function openModuleConfig(module: ModuleInfo): void {
       .filter((field) => field.module_ids.includes(module.id))
       .map((field) => [field.name, field.sensitive ? "" : field.value]),
   );
+}
+
+function isModuleActivatable(module: ModuleCard): boolean {
+  return !module.selected && module.status !== "coming_soon" && module.status !== "disabled";
+}
+
+async function activatePipelineModule(module: ModuleCard): Promise<void> {
+  if (!isModuleActivatable(module)) {
+    return;
+  }
+  await updateActiveStageModule(
+    runtimeConfig.apiBaseUrl,
+    module.stage_id,
+    module.id,
+  );
+  await pipelinesQuery.refetch();
 }
 
 function updateConfigDraft(name: string, event: Event): void {
@@ -646,7 +718,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               <h2>模块目录</h2>
             </div>
             <span class="module-summary">
-              显示 {{ filteredModules.length }} / {{ modulesQuery.data.value?.count ?? 0 }}
+              显示 {{ filteredModules.length }} / {{ visiblePipelineModules.length }}
             </span>
           </div>
 
@@ -687,11 +759,23 @@ async function submitStructuredGraphImport(): Promise<void> {
               <h3>{{ module.name }}</h3>
               <code>{{ module.id }}</code>
               <p>{{ module.description }}</p>
+              <div class="connector-meta">
+                <span>stage: {{ module.stage_name }}</span>
+                <span>{{ module.selected ? "已启用" : "可切换" }}</span>
+              </div>
               <div class="capability-list">
                 <span v-for="capability in module.capabilities" :key="capability">
                   {{ capability }}
                 </span>
               </div>
+              <button
+                class="module-action"
+                type="button"
+                :disabled="!isModuleActivatable(module)"
+                @click="activatePipelineModule(module)"
+              >
+                {{ module.selected ? "已启用" : module.status === "coming_soon" ? "敬请期待" : "启用模块" }}
+              </button>
               <button
                 class="module-action"
                 type="button"
@@ -1008,10 +1092,14 @@ async function submitStructuredGraphImport(): Promise<void> {
                 It is not a full knowledge graph and not a raw-md file browser.
               </p>
             </div>
-            <span class="module-summary">
+            <span v-if="!isGraphPipeline" class="module-summary">
               page {{ memoryPage }} /
               {{ visualizationChunksQuery.data.value?.count ?? 0 }} chunks /
-              {{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }} nodes
+              {{ visualizationGraphQuery.data.value?.count?.nodes ?? 0 }} nodes
+            </span>
+            <span v-else class="module-summary">
+              {{ graphNodesQuery.data.value?.count ?? 0 }} graph nodes /
+              {{ graphEdgesQuery.data.value?.count ?? 0 }} graph edges
             </span>
           </div>
 

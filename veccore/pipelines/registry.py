@@ -43,6 +43,7 @@ class PipelineRegistry:
         profile_id: str,
         *,
         active_profile_id: str,
+        selected_modules: Mapping[str, str] | None = None,
         include_stages: bool = True,
     ) -> dict[str, Any]:
         profile = self.require(profile_id)
@@ -54,13 +55,24 @@ class PipelineRegistry:
             "surfaces": profile.surfaces,
         }
         if include_stages:
-            payload["stages"] = self.stage_payloads(profile.profile_id)
+            payload["stages"] = self.stage_payloads(
+                profile.profile_id,
+                selected_modules=selected_modules,
+            )
         return payload
 
-    def stage_payloads(self, profile_id: str) -> list[dict[str, Any]]:
+    def stage_payloads(
+        self,
+        profile_id: str,
+        selected_modules: Mapping[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
         profile = self.require(profile_id)
         return [
-            self._stage_payload(profile.profile_id, stage)
+            self._stage_payload(
+                profile.profile_id,
+                stage,
+                selected_module_id=(selected_modules or {}).get(stage.stage_id),
+            )
             for stage in sorted(profile.stages, key=lambda item: item.order)
         ]
 
@@ -68,6 +80,7 @@ class PipelineRegistry:
         self,
         profile_id: str,
         stage: PipelineStage,
+        selected_module_id: str | None = None,
     ) -> dict[str, Any]:
         modules = [
             module.to_dict(compatible=True)
@@ -93,13 +106,17 @@ class PipelineRegistry:
                     )
                 )
                 seen_module_ids.add(module.module_id)
-        return stage.to_dict(compatible_modules=modules)
+        payload = stage.to_dict(compatible_modules=modules)
+        if selected_module_id:
+            payload["selected_module_id"] = selected_module_id
+        return payload
 
 
 class PipelineConfiguration:
     def __init__(self, registry: PipelineRegistry) -> None:
         self._registry = registry
         self._active_profile_id = self._load_active_profile_id()
+        self._stage_module_overrides: dict[str, dict[str, str]] = {}
 
     @property
     def active_profile_id(self) -> str:
@@ -107,6 +124,15 @@ class PipelineConfiguration:
 
     def active_profile(self) -> PipelineProfile:
         return self._registry.require(self._active_profile_id)
+
+    def selected_modules_for(self, profile_id: str) -> Mapping[str, str]:
+        return MappingProxyType(self._stage_module_overrides.get(profile_id, {}))
+
+    def selected_module_id(self, profile_id: str, stage: PipelineStage) -> str:
+        return self._stage_module_overrides.get(profile_id, {}).get(
+            stage.stage_id,
+            stage.selected_module_id,
+        )
 
     def activate(self, profile_id: str) -> dict[str, Any]:
         if self._registry.get(profile_id) is None:
@@ -124,6 +150,66 @@ class PipelineConfiguration:
             "active_profile_id": profile_id,
             "persisted": persisted,
             "restart_required": False,
+        }
+
+    def activate_stage_module(
+        self,
+        profile_id: str,
+        stage_id: str,
+        module_id: str,
+    ) -> dict[str, Any]:
+        profile = self._registry.get(profile_id)
+        if profile is None:
+            return {
+                "ok": False,
+                "code": "PIPELINE_PROFILE_NOT_FOUND",
+                "message": f"pipeline profile not found: {profile_id}",
+                "profile_id": profile_id,
+            }
+        stage = profile.stage(stage_id)
+        if stage is None:
+            return {
+                "ok": False,
+                "code": "PIPELINE_STAGE_NOT_FOUND",
+                "message": f"pipeline stage not found: {stage_id}",
+                "profile_id": profile_id,
+                "stage_id": stage_id,
+            }
+        module = next((item for item in stage.modules if item.module_id == module_id), None)
+        if module is None:
+            return {
+                "ok": False,
+                "code": "PIPELINE_MODULE_NOT_COMPATIBLE",
+                "message": f"module {module_id} is not compatible with {profile_id}/{stage_id}",
+                "profile_id": profile_id,
+                "stage_id": stage_id,
+                "module_id": module_id,
+            }
+        if module.status == "coming_soon":
+            return {
+                "ok": False,
+                "code": "COMING_SOON",
+                "message": "pipeline module is not implemented yet",
+                "profile_id": profile_id,
+                "stage_id": stage_id,
+                "module_id": module_id,
+            }
+        if module.status == "disabled":
+            return {
+                "ok": False,
+                "code": "PIPELINE_MODULE_DISABLED",
+                "message": "pipeline module is disabled",
+                "profile_id": profile_id,
+                "stage_id": stage_id,
+                "module_id": module_id,
+            }
+        self._stage_module_overrides.setdefault(profile_id, {})[stage_id] = module_id
+        return {
+            "ok": True,
+            "profile_id": profile_id,
+            "stage_id": stage_id,
+            "module_id": module_id,
+            "persisted": False,
         }
 
     def _load_active_profile_id(self) -> str:

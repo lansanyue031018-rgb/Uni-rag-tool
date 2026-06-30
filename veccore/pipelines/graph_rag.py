@@ -91,7 +91,14 @@ def visualize_graph(service: Any, context: Any | None = None, **payload: Any) ->
     payload.pop("surface", None)
     node_id = str(payload.get("node_id") or "")
     if node_id:
-        return service.get_node_neighbors(node_id)
+        neighbors = service.get_node_neighbors(node_id)
+        if neighbors is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_NODE_NOT_FOUND",
+                "message": f"Graph node '{node_id}' was not found.",
+            }
+        return neighbors
     limit = int(payload.get("limit", 50))
     offset = int(payload.get("offset", 0))
     return {

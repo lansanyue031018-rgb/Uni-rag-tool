@@ -68,7 +68,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "rerank",
                 "evaluation",
                 "visualization",
-                "graph_rag",
+                "extraction",
                 "agent_connector",
                 "transport_adapter",
             },
