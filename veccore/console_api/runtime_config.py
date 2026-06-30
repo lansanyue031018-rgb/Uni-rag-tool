@@ -14,6 +14,13 @@ SENSITIVE_NAMES = {"VECCORE_EMBEDDING_API_KEY"}
 
 CONFIG_FIELDS: list[dict[str, Any]] = [
     {
+        "name": "VECCORE_ACTIVE_PIPELINE",
+        "label": "Active Pipeline Profile",
+        "module_ids": [],
+        "type": "string",
+        "restart_required": False,
+    },
+    {
         "name": "VECCORE_EMBEDDING_API_BASE",
         "label": "Embedding API Base",
         "module_ids": ["openai_compatible_embedding"],
@@ -180,6 +187,12 @@ def validate_values(values: dict[str, str | None]) -> dict[str, str]:
                     detail={"code": "INVALID_CONFIG_VALUE", "field": name},
                 ) from exc
             if number <= 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "INVALID_CONFIG_VALUE", "field": name},
+                )
+        if name == "VECCORE_ACTIVE_PIPELINE" and text:
+            if text not in {"vector_rag", "graph_rag"}:
                 raise HTTPException(
                     status_code=400,
                     detail={"code": "INVALID_CONFIG_VALUE", "field": name},

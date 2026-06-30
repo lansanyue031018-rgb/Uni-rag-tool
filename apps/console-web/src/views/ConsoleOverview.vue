@@ -14,11 +14,13 @@ import {
   fetchInterfaceCapabilities,
   fetchInterfaceConnectors,
   fetchModules,
+  fetchPipelines,
   fetchRuntimeConfig,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
   importCsvGraph,
   importStructuredGraph,
+  updateActivePipeline,
   updateRuntimeConfig,
 } from "../api/console";
 import type {
@@ -27,6 +29,7 @@ import type {
   ModuleStatus,
   GraphNode,
   GraphNodeNeighborsResponse,
+  PipelineProfile,
   RuntimeConfigField,
   VisualizationChunkItem,
   StructuredGraphImportPayload,
@@ -45,8 +48,7 @@ type SectionId =
   | "eval"
   | "memory"
   | "interface"
-  | "audit"
-  | "graph";
+  | "audit";
 
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
@@ -97,17 +99,16 @@ const ragSection = computed(() =>
 );
 
 const sections: Array<{ id: SectionId; label: string; hint: string }> = [
-  { id: "overview", label: "系统总览", hint: "模块与健康" },
-  { id: "ingest", label: "RAG 入库", hint: "写入与分块" },
-  { id: "search", label: "检索测试", hint: "召回与日志" },
-  { id: "chunks", label: "Chunk 管理", hint: "查看/编辑/删除" },
-  { id: "reindex", label: "Reindex 任务", hint: "后台重建" },
-  { id: "eval", label: "Eval 评估", hint: "Recall/MRR/nDCG" },
-  { id: "memory", label: "Memory Map", hint: "只读血缘图" },
-  { id: "interface", label: "Interface / MCP", hint: "Agent 边界" },
-  { id: "audit", label: "操作日志", hint: "admin audit" },
-  { id: "graph", label: "Graph RAG", hint: "节点/边导入" },
-];
+  { id: "overview", label: "System Overview", hint: "profiles and modules" },
+  { id: "ingest", label: "Ingest", hint: "profile-aware input" },
+  { id: "search", label: "Search Test", hint: "retrieval surface" },
+  { id: "chunks", label: "Manage", hint: "chunks or nodes" },
+  { id: "reindex", label: "Reindex", hint: "embedding jobs" },
+  { id: "eval", label: "Eval", hint: "quality loop" },
+  { id: "memory", label: "Memory Map", hint: "lineage or graph" },
+  { id: "interface", label: "Interface / MCP", hint: "agent boundary" },
+  { id: "audit", label: "Audit Log", hint: "admin audit" },
+]
 
 const healthQuery = useQuery({
   queryKey: ["console-health", runtimeConfig.apiBaseUrl],
@@ -118,6 +119,11 @@ const healthQuery = useQuery({
 const modulesQuery = useQuery({
   queryKey: ["console-modules", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchModules(runtimeConfig.apiBaseUrl),
+});
+
+const pipelinesQuery = useQuery({
+  queryKey: ["console-pipelines", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchPipelines(runtimeConfig.apiBaseUrl),
 });
 
 const runtimeConfigQuery = useQuery({
@@ -234,12 +240,40 @@ const isConnecting = computed(
     !isOffline.value &&
     (healthQuery.data.value === undefined ||
       modulesQuery.data.value === undefined ||
+      pipelinesQuery.data.value === undefined ||
       interfaceConnectorsQuery.data.value === undefined ||
       interfaceCapabilitiesQuery.data.value === undefined),
 );
 
 const endpointLabel = computed(
   () => runtimeConfig.apiBaseUrl || "Vite 同源代理",
+);
+
+const activePipeline = computed<PipelineProfile | undefined>(() =>
+  pipelinesQuery.data.value?.profiles.find((profile) => profile.active),
+);
+
+const activePipelineId = computed(
+  () =>
+    activePipeline.value?.profile_id ??
+    pipelinesQuery.data.value?.active_profile_id ??
+    "vector_rag",
+);
+
+const isGraphPipeline = computed(() => activePipelineId.value === "graph_rag");
+
+const compatibleStageModules = computed(
+  () =>
+    activePipeline.value?.stages.flatMap((stage) =>
+      stage.modules
+        .filter((module) => module.compatible)
+        .map((module) => ({
+          ...module,
+          stage_id: stage.stage_id,
+          stage_name: stage.name,
+          selected: module.module_id === stage.selected_module_id,
+        })),
+    ) ?? [],
 );
 
 const selectedConfigFields = computed<RuntimeConfigField[]>(() => {
@@ -264,6 +298,19 @@ function categoryLabel(category: string): string {
 
 function statusLabel(status: ModuleStatus): string {
   return statusLabels[status];
+}
+
+function stageForRagSection(section: string): string {
+  if (section === "search") {
+    return "retrieval";
+  }
+  if (section === "chunks") {
+    return "store";
+  }
+  if (section === "reindex") {
+    return "embedding";
+  }
+  return section;
 }
 
 function moduleInitial(module: ModuleInfo): string {
@@ -309,6 +356,7 @@ async function saveModuleConfig(): Promise<void> {
 function retryAll(): void {
   void healthQuery.refetch();
   void modulesQuery.refetch();
+  void pipelinesQuery.refetch();
   void runtimeConfigQuery.refetch();
   void interfaceConnectorsQuery.refetch();
   void interfaceCapabilitiesQuery.refetch();
@@ -318,6 +366,16 @@ function retryAll(): void {
   void graphHealthQuery.refetch();
   void graphNodesQuery.refetch();
   void graphEdgesQuery.refetch();
+}
+
+async function switchPipeline(profileId: string): Promise<void> {
+  await updateActivePipeline(runtimeConfig.apiBaseUrl, profileId);
+  selectedGraphNode.value = null;
+  selectedGraphNeighbors.value = null;
+  memoryPage.value = 1;
+  await pipelinesQuery.refetch();
+  await healthQuery.refetch();
+  await runtimeConfigQuery.refetch();
 }
 
 function refreshRagViews(): void {
@@ -513,6 +571,57 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'overview'" class="module-section">
           <div class="section-heading">
             <div>
+              <span class="eyebrow">PIPELINE PROFILE</span>
+              <h2>Active RAG flow: {{ activePipeline?.name ?? activePipelineId }}</h2>
+              <p>
+                Backend-defined profile, stage modules, and compatibility rules.
+                Switching profile changes ingest, manage, search, eval, and Memory Map surfaces.
+              </p>
+            </div>
+            <span class="module-summary">
+              {{ activePipeline?.stages.length ?? 0 }} stages
+            </span>
+          </div>
+
+          <div class="category-tabs" role="tablist" aria-label="pipeline profiles">
+            <button
+              v-for="profile in pipelinesQuery.data.value?.profiles ?? []"
+              :key="profile.profile_id"
+              type="button"
+              :class="{ active: profile.active }"
+              @click="switchPipeline(profile.profile_id)"
+            >
+              {{ profile.name }}
+            </button>
+          </div>
+
+          <div class="module-grid pipeline-stage-grid">
+            <article
+              v-for="stage in activePipeline?.stages ?? []"
+              :key="stage.stage_id"
+              class="module-card"
+            >
+              <span class="module-category">{{ stage.stage_id }}</span>
+              <h3>{{ stage.name }}</h3>
+              <code>{{ stage.selected_module_id }}</code>
+              <p>{{ stage.description || "Stage modules are selected by the active pipeline profile." }}</p>
+              <div class="capability-list">
+                <span
+                  v-for="module in stage.modules"
+                  :key="module.module_id"
+                  :class="{ disabled: !module.compatible }"
+                  :title="module.disabled_reason ?? module.implementation_path"
+                >
+                  {{ module.compatible ? "" : "incompatible: " }}{{ module.module_id }}
+                </span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section v-if="activeSection === 'overview'" class="module-section">
+          <div class="section-heading">
+            <div>
               <span class="eyebrow">MODULE REGISTRY</span>
               <h2>模块目录</h2>
             </div>
@@ -645,10 +754,155 @@ async function submitStructuredGraphImport(): Promise<void> {
         </div>
 
         <RagDebugPanel
-          v-if="ragSection"
+          v-if="ragSection && !isGraphPipeline"
           :section="ragSection"
           @rag-data-changed="refreshRagViews"
         />
+
+        <section
+          v-if="ragSection && isGraphPipeline"
+          class="rag-admin-section"
+        >
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">GRAPH RAG PROFILE</span>
+              <h2>{{ activePipeline?.surfaces[ragSection]?.mode ?? "graph surface" }}</h2>
+              <p>
+                Graph RAG reuses the same console sections. Data is stored in
+                graph-rag.db, separate from ordinary RAG chunks and embeddings.
+              </p>
+            </div>
+            <span class="module-summary">
+              {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }} nodes /
+              {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }} edges
+            </span>
+          </div>
+
+          <div
+            v-if="ragSection === 'ingest'"
+            class="rag-admin-grid"
+          >
+            <article class="rag-admin-card wide-card">
+              <span class="eyebrow">CSV TABLE IMPORT</span>
+              <h3>Import graph nodes and edges CSV</h3>
+              <p class="empty-state">
+                nodes CSV fields: node_id,name,type,properties_json. edges CSV
+                fields: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json.
+                The import is all-or-nothing.
+              </p>
+              <label class="graph-csv-field">
+                <span>nodes_csv</span>
+                <textarea
+                  v-model="graphNodesCsvDraft"
+                  class="rag-textarea"
+                  rows="7"
+                  spellcheck="false"
+                />
+              </label>
+              <label class="graph-csv-field">
+                <span>edges_csv</span>
+                <textarea
+                  v-model="graphEdgesCsvDraft"
+                  class="rag-textarea"
+                  rows="7"
+                  spellcheck="false"
+                />
+              </label>
+              <div class="panel-actions">
+                <ElButton type="primary" @click="submitCsvGraphImport">
+                  Import CSV graph
+                </ElButton>
+                <ElButton @click="fillGraphCsvExample">
+                  Fill sample CSV
+                </ElButton>
+                <span>{{ graphCsvImportMessage }}</span>
+              </div>
+              <ul v-if="graphCsvImportErrors.length > 0" class="graph-error-list">
+                <li v-for="error in graphCsvImportErrors" :key="`${error.line}-${error.field}-${error.message}`">
+                  line {{ error.line }} / {{ error.field }}: {{ error.message }}
+                </li>
+              </ul>
+            </article>
+
+            <article class="rag-admin-card wide-card">
+              <span class="eyebrow">STRUCTURED IMPORT</span>
+              <h3>Import nodes and edges JSON</h3>
+              <textarea
+                v-model="graphImportDraft"
+                class="rag-textarea"
+                rows="14"
+                spellcheck="false"
+              />
+              <div class="panel-actions">
+                <ElButton type="primary" @click="submitStructuredGraphImport">
+                  Import structured graph
+                </ElButton>
+                <span>{{ graphImportMessage }}</span>
+              </div>
+            </article>
+          </div>
+
+          <div
+            v-else-if="ragSection === 'chunks'"
+            class="memory-map-grid"
+          >
+            <article class="memory-map-card">
+              <span>Nodes - click to browse neighbors</span>
+              <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
+              <div class="chunk-list graph-node-list">
+                <button
+                  v-for="node in graphNodesQuery.data.value?.nodes ?? []"
+                  :key="node.node_id"
+                  type="button"
+                  :class="{ active: selectedGraphNode?.node_id === node.node_id }"
+                  @click="selectGraphNode(node.node_id)"
+                >
+                  <span>{{ node.node_id }} / {{ node.type }}</span>
+                  <strong>{{ node.name }}</strong>
+                  <small>{{ node.source ?? "unknown_source" }}</small>
+                </button>
+              </div>
+              <p v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0" class="empty-state">
+                no graph nodes yet
+              </p>
+            </article>
+
+            <article class="memory-map-card">
+              <span>Edges</span>
+              <strong>{{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
+              <div class="capability-list">
+                <span
+                  v-for="edge in graphEdgesQuery.data.value?.edges ?? []"
+                  :key="edge.edge_id"
+                >
+                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
+                </span>
+                <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
+                  no graph edges yet
+                </span>
+              </div>
+            </article>
+          </div>
+
+          <div v-else class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>{{ ragSection }}</span>
+              <strong>Coming soon for Graph RAG</strong>
+              <p>
+                The backend exposes this stage as a Graph RAG module, but the
+                executable implementation is still a placeholder.
+              </p>
+              <div class="capability-list">
+                <span
+                  v-for="module in compatibleStageModules.filter((item) => item.stage_id === stageForRagSection(ragSection ?? ''))"
+                  :key="module.module_id"
+                >
+                  {{ module.module_id }} / {{ module.status }}
+                </span>
+              </div>
+            </article>
+          </div>
+        </section>
 
         <section v-if="activeSection === 'interface'" class="interface-section">
           <div class="section-heading">
@@ -741,6 +995,7 @@ async function submitStructuredGraphImport(): Promise<void> {
             </span>
           </div>
 
+          <template v-if="!isGraphPipeline">
           <div class="memory-pagination">
             <button type="button" :disabled="memoryPage <= 1" @click="previousMemoryPage">
               Previous page
@@ -811,134 +1066,43 @@ async function submitStructuredGraphImport(): Promise<void> {
               还没有 chunk。请先在“RAG 入库”写入一段文本。
             </p>
           </div>
-        </section>
+          </template>
 
-        <section v-if="activeSection === 'audit'" class="rag-admin-section">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">AUDIT LOG</span>
-              <h2>操作日志</h2>
-            </div>
-            <span class="module-summary">{{ auditLogsQuery.data.value?.count ?? 0 }} logs</span>
-          </div>
-          <div class="chunk-list">
-            <button
-              v-for="log in auditLogsQuery.data.value?.logs ?? []"
-              :key="log.audit_id"
-              type="button"
-            >
-              <span>{{ log.surface }} / {{ log.status }}</span>
-              <strong>{{ log.action }} -> {{ log.target_type }}</strong>
-              <small>{{ log.target_id ?? "none" }} / {{ log.created_at }}</small>
-            </button>
-          </div>
-          <p v-if="(auditLogsQuery.data.value?.logs ?? []).length === 0" class="empty-state">
-            暂无操作日志。执行入库、编辑、删除、reindex 或 eval 后会出现记录。
-          </p>
-        </section>
-
-        <section v-if="activeSection === 'graph'" class="memory-map-section">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">GRAPH RAG</span>
-              <h2>Structured Graph Import</h2>
-              <p>
-                Phase 1 uses an independent SQLite graph store and structured
-                nodes/edges import. LLM extraction, graph semantic segmentation,
-                and graph vector retrieval are coming soon.
-              </p>
-            </div>
-            <span class="module-summary">
-              {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }} nodes /
-              {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }} edges
-            </span>
-          </div>
-
+          <template v-else>
           <div class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Graph RAG health</span>
+              <span>Graph store</span>
               <strong>{{ graphHealthQuery.data.value?.store?.store_id ?? "graph_rag_store_sqlite" }}</strong>
-              <p>{{ graphHealthQuery.data.value?.message ?? "Loading Graph RAG health" }}</p>
+              <p>
+                Graph RAG Memory Map reads graph_nodes and graph_edges from
+                graph-rag.db. It is not a raw-md file browser and not the
+                ordinary chunk lineage view.
+              </p>
               <div class="connector-meta">
                 <span>db: {{ graphHealthQuery.data.value?.store?.db_path ?? "data/sqlite/graph-rag.db" }}</span>
-                <span>node embeddings: {{ graphHealthQuery.data.value?.store?.counts?.node_embeddings ?? 0 }}</span>
-                <span>edge embeddings: {{ graphHealthQuery.data.value?.store?.counts?.edge_embeddings ?? 0 }}</span>
+                <span>nodes: {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }}</span>
+                <span>edges: {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }}</span>
               </div>
             </article>
 
             <article class="memory-map-card">
-              <span>Module boundary</span>
-              <strong>Graph RAG != ordinary RAG chunks</strong>
-              <p>
-                This page reads graph_nodes and graph_edges from graph-rag.db.
-                It does not write to ordinary RAG chunks/embeddings.
+              <span>Node detail</span>
+              <strong>{{ selectedGraphNode?.name ?? "Select a node" }}</strong>
+              <p v-if="selectedGraphNode">
+                {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
+                source: {{ selectedGraphNode.source ?? "unknown_source" }}
               </p>
-              <div class="capability-list">
-                <span>structured_graph_importer</span>
-                <span>graph_rag_store_sqlite</span>
-                <span>graph_knowledge_view coming soon</span>
-              </div>
-            </article>
-          </div>
-
-          <div class="rag-admin-grid">
-            <article class="rag-admin-card wide-card">
-              <span class="eyebrow">CSV TABLE IMPORT</span>
-              <h3>Import graph nodes and edges CSV</h3>
-              <p class="empty-state">
-                nodes CSV fields: node_id,name,type,properties_json. edges CSV
-                fields: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json.
-                The import is all-or-nothing; validation errors do not write graph rows.
+              <p v-else>
+                Select a graph node in Manage to load one-hop incoming and outgoing edges.
               </p>
-              <label class="graph-csv-field">
-                <span>nodes_csv</span>
-                <textarea
-                  v-model="graphNodesCsvDraft"
-                  class="rag-textarea"
-                  rows="7"
-                  spellcheck="false"
-                />
-              </label>
-              <label class="graph-csv-field">
-                <span>edges_csv</span>
-                <textarea
-                  v-model="graphEdgesCsvDraft"
-                  class="rag-textarea"
-                  rows="7"
-                  spellcheck="false"
-                />
-              </label>
-              <div class="panel-actions">
-                <ElButton type="primary" @click="submitCsvGraphImport">
-                  Import CSV graph
-                </ElButton>
-                <ElButton @click="fillGraphCsvExample">
-                  Fill sample CSV
-                </ElButton>
-                <span>{{ graphCsvImportMessage }}</span>
+              <div v-if="selectedGraphNode" class="connector-meta">
+                <span>created: {{ selectedGraphNode.created_at }}</span>
+                <span>updated: {{ selectedGraphNode.updated_at }}</span>
+                <span>properties: {{ JSON.stringify(selectedGraphNode.properties) }}</span>
               </div>
-              <ul v-if="graphCsvImportErrors.length > 0" class="graph-error-list">
-                <li v-for="error in graphCsvImportErrors" :key="`${error.line}-${error.field}-${error.message}`">
-                  line {{ error.line }} / {{ error.field }}: {{ error.message }}
-                </li>
-              </ul>
-            </article>
-
-            <article class="rag-admin-card wide-card">
-              <span class="eyebrow">STRUCTURED IMPORT</span>
-              <h3>Import nodes and edges JSON</h3>
-              <textarea
-                v-model="graphImportDraft"
-                class="rag-textarea"
-                rows="14"
-                spellcheck="false"
-              />
-              <div class="panel-actions">
-                <ElButton type="primary" @click="submitStructuredGraphImport">
-                  Import structured graph
-                </ElButton>
-                <span>{{ graphImportMessage }}</span>
-              </div>
+              <p v-if="graphBrowseMessage" class="rag-message error">
+                {{ graphBrowseMessage }}
+              </p>
             </article>
           </div>
 
@@ -959,55 +1123,14 @@ async function submitStructuredGraphImport(): Promise<void> {
                   <small>{{ node.source ?? "unknown_source" }}</small>
                 </button>
               </div>
-              <p v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0" class="empty-state">
-                no graph nodes yet
-              </p>
-            </article>
-
-            <article class="memory-map-card">
-              <span>Edges</span>
-              <strong>{{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
-              <div class="capability-list">
-                <span
-                  v-for="edge in graphEdgesQuery.data.value?.edges ?? []"
-                  :key="edge.edge_id"
-                >
-                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
-                </span>
-                <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
-                  no graph edges yet
-                </span>
-              </div>
-            </article>
-          </div>
-
-          <div class="memory-map-grid">
-            <article class="memory-map-card">
-              <span>Node detail</span>
-              <strong>{{ selectedGraphNode?.name ?? "Select a node" }}</strong>
-              <p v-if="selectedGraphNode">
-                {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
-                source: {{ selectedGraphNode.source ?? "unknown_source" }}
-              </p>
-              <p v-else>
-                Select a graph node to load one-hop incoming and outgoing edges.
-              </p>
-              <div v-if="selectedGraphNode" class="connector-meta">
-                <span>created: {{ selectedGraphNode.created_at }}</span>
-                <span>updated: {{ selectedGraphNode.updated_at }}</span>
-                <span>properties: {{ JSON.stringify(selectedGraphNode.properties) }}</span>
-              </div>
-              <p v-if="graphBrowseMessage" class="rag-message error">
-                {{ graphBrowseMessage }}
-              </p>
             </article>
 
             <article class="memory-map-card">
               <span>One-hop graph view</span>
               <strong>{{ selectedGraphNeighbors?.count.neighbor_nodes ?? 0 }} neighbors</strong>
               <p>
-                Lightweight SVG one-hop view. This is not Canvas, not a large graph
-                editor, and not graph vector retrieval.
+                Lightweight SVG graph view. This is not Canvas, not a large
+                graph editor, and not graph vector retrieval.
               </p>
               <svg
                 v-if="selectedGraphNode && selectedGraphNeighbors"
@@ -1021,7 +1144,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                   :key="`${neighbor.node_id}-line`"
                   x1="210"
                   y1="110"
-                  :x2="80 + index * 130"
+                  :x2="80 + (index % 3) * 130"
                   :y2="55 + (index % 2) * 110"
                 />
                 <circle cx="210" cy="110" r="32" class="graph-center-node" />
@@ -1031,13 +1154,13 @@ async function submitStructuredGraphImport(): Promise<void> {
                   :key="neighbor.node_id"
                 >
                   <circle
-                    :cx="80 + index * 130"
+                    :cx="80 + (index % 3) * 130"
                     :cy="55 + (index % 2) * 110"
                     r="26"
                     class="graph-neighbor-node"
                   />
                   <text
-                    :x="80 + index * 130"
+                    :x="80 + (index % 3) * 130"
                     :y="60 + (index % 2) * 110"
                     text-anchor="middle"
                   >
@@ -1081,7 +1204,33 @@ async function submitStructuredGraphImport(): Promise<void> {
               </div>
             </article>
           </div>
+          </template>
         </section>
+
+        <section v-if="activeSection === 'audit'" class="rag-admin-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">AUDIT LOG</span>
+              <h2>操作日志</h2>
+            </div>
+            <span class="module-summary">{{ auditLogsQuery.data.value?.count ?? 0 }} logs</span>
+          </div>
+          <div class="chunk-list">
+            <button
+              v-for="log in auditLogsQuery.data.value?.logs ?? []"
+              :key="log.audit_id"
+              type="button"
+            >
+              <span>{{ log.surface }} / {{ log.status }}</span>
+              <strong>{{ log.action }} -> {{ log.target_type }}</strong>
+              <small>{{ log.target_id ?? "none" }} / {{ log.created_at }}</small>
+            </button>
+          </div>
+          <p v-if="(auditLogsQuery.data.value?.logs ?? []).length === 0" class="empty-state">
+            暂无操作日志。执行入库、编辑、删除、reindex 或 eval 后会出现记录。
+          </p>
+        </section>
+
       </template>
     </main>
   </div>

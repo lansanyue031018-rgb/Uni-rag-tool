@@ -90,6 +90,7 @@ VECCORE_EMBEDDING_API_BASE=https://example.test/v1
 VECCORE_EMBEDDING_API_KEY=<your-key>
 VECCORE_EMBEDDING_MODEL=<embedding-model>
 VECCORE_EMBEDDING_TIMEOUT_SECONDS=30
+VECCORE_ACTIVE_PIPELINE=vector_rag
 VECCORE_RAG_DB_PATH=data/sqlite/rag-demo.db
 VECCORE_GRAPH_RAG_DB_PATH=data/sqlite/graph-rag.db
 VECCORE_RAW_MD_DIR=data/raw-md
@@ -375,6 +376,52 @@ CSV 导入使用整批校验：缺字段、`properties_json` 非法、`confidenc
 - Graph vector retrieval 与 graph_knowledge_view。
 - 更正式的 reranker 模块。
 - 数据备份/恢复、认证授权、rate limit 等发布级能力。
+
+### Pipeline Profile 与阶段模块
+
+当前控制台不再把 Graph RAG 作为长期独立页面，而是通过后端定义的
+pipeline profile 切换同一套页面：
+
+```txt
+vector_rag
+graph_rag
+```
+
+每个 profile 都由这些阶段组成：
+
+```txt
+ingest -> segmentation -> extraction -> embedding -> store
+-> retrieval -> rerank -> visualization -> eval
+```
+
+关键 API：
+
+```txt
+GET    /api/pipelines
+GET    /api/pipelines/active
+PATCH  /api/pipelines/active
+GET    /api/pipelines/{profile_id}/stages
+```
+
+后端返回每个阶段可用模块、当前选中模块、实现路径，以及不兼容模块的
+disabled reason。前端只消费这些约束，不在 Vue 里单独写死兼容矩阵。
+
+切换到 `graph_rag` 后：
+
+```txt
+Ingest      显示 CSV/JSON 图导入
+Manage      显示 graph nodes / graph edges
+Memory Map  显示 node/edge graph view
+Search      暂时显示 graph retrieval placeholder
+Reindex     暂时显示 graph embedding placeholder
+Eval        暂时显示 graph eval placeholder
+```
+
+active profile 可持久化到 runtime.env：
+
+```dotenv
+VECCORE_ACTIVE_PIPELINE=vector_rag
+```
 
 ### Graph RAG 与普通 RAG 的边界
 

@@ -61,6 +61,10 @@ GET    /api/modules
 GET    /api/modules/health
 GET    /api/modules/{category}
 PATCH  /api/settings/active-modules
+GET    /api/pipelines
+GET    /api/pipelines/active
+PATCH  /api/pipelines/active
+GET    /api/pipelines/{profile_id}/stages
 GET    /api/rag/health
 POST   /api/ingest/message
 POST   /api/ingest/demo
@@ -163,6 +167,39 @@ visualization.
 - `GET /api/audit/logs` exposes admin operation audit logs for WebUI use.
 - Visualization remains read-only and currently shows lineage:
   `raw_message -> document -> chunk -> embedding`.
+
+## Phase 13 Pipeline Profiles
+
+The console now treats ordinary RAG and Graph RAG as pipeline profiles instead
+of separate top-level products:
+
+```txt
+vector_rag:
+  ingest -> segmentation -> extraction -> embedding -> store -> retrieval
+  -> rerank -> visualization -> eval
+
+graph_rag:
+  ingest -> segmentation -> extraction -> embedding -> store -> retrieval
+  -> rerank -> visualization -> eval
+```
+
+Each stage points to a concrete implementation path under `veccore/pipelines/`.
+The backend owns compatibility rules and the frontend only consumes the
+returned profile/stage/module matrix. When `graph_rag` is active, the existing
+console sections switch behavior:
+
+- Ingest shows CSV/JSON graph import.
+- Manage shows graph nodes and edges.
+- Memory Map shows the graph node/edge view.
+- Search, reindex, and eval expose Graph RAG placeholder modules until graph
+  embeddings and graph vector retrieval are implemented.
+
+The two databases remain separate:
+
+```txt
+VECCORE_RAG_DB_PATH          ordinary chunk/vector RAG
+VECCORE_GRAPH_RAG_DB_PATH    graph nodes/edges and future graph embeddings
+```
 
 ## Local Verification
 

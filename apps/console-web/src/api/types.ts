@@ -32,6 +32,52 @@ export interface ModulesResponse {
   active_modules: Record<string, string>;
 }
 
+export type PipelineProfileId = "vector_rag" | "graph_rag";
+
+export interface PipelineStageModule {
+  module_id: string;
+  name: string;
+  status: ModuleStatus;
+  implementation_path: string;
+  description: string;
+  capabilities: string[];
+  compatible: boolean;
+  disabled_reason: string | null;
+  config_schema: Record<string, unknown>;
+}
+
+export interface PipelineStage {
+  stage_id: string;
+  name: string;
+  order: number;
+  description: string;
+  selected_module_id: string;
+  modules: PipelineStageModule[];
+}
+
+export interface PipelineProfile {
+  profile_id: PipelineProfileId | string;
+  name: string;
+  description: string;
+  active: boolean;
+  surfaces: Record<string, Record<string, unknown>>;
+  stages: PipelineStage[];
+}
+
+export interface PipelinesResponse {
+  ok: boolean;
+  active_profile_id: PipelineProfileId | string;
+  profiles: PipelineProfile[];
+}
+
+export interface ActivePipelineResponse {
+  ok: boolean;
+  active_profile_id: PipelineProfileId | string;
+  active_profile: PipelineProfile;
+  persisted?: boolean;
+  restart_required?: boolean;
+}
+
 export interface RuntimeConfigField {
   name: string;
   label: string;

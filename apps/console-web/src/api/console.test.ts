@@ -15,6 +15,7 @@ import {
   fetchChunks,
   fetchConsoleHealth,
   fetchModules,
+  fetchPipelines,
   fetchRagHealth,
   fetchReindexJobs,
   fetchRetrievalLogs,
@@ -32,6 +33,7 @@ import {
   searchRag,
   seedEvalQuery,
   updateChunk,
+  updateActivePipeline,
 } from "./console";
 
 afterEach(() => {
@@ -143,6 +145,33 @@ describe("Console API", () => {
       9,
       "http://127.0.0.1:8765/api/graph-rag/nodes/node%2Fwith%20space/neighbors?limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+  });
+
+  it("loads and updates pipeline profiles", async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchPipelines("http://127.0.0.1:8765");
+    await updateActivePipeline("http://127.0.0.1:8765", "graph_rag");
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://127.0.0.1:8765/api/pipelines",
+      expect.objectContaining({ headers: { Accept: "application/json" } }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:8765/api/pipelines/active",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ profile_id: "graph_rag" }),
+      }),
     );
   });
 

@@ -547,6 +547,15 @@ code {
   font-size: 9px;
 }
 
+.capability-list span.disabled {
+  color: #9a6b68;
+  background: #f6e8e6;
+}
+
+.pipeline-stage-grid .module-card {
+  min-height: 220px;
+}
+
 .module-action {
   width: 100%;
   min-height: 38px;

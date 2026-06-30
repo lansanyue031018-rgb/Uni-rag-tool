@@ -17,6 +17,8 @@ import type {
   InterfaceCapabilitiesResponse,
   InterfaceConnectorsResponse,
   ModulesResponse,
+  ActivePipelineResponse,
+  PipelinesResponse,
   RagChunkResponse,
   RagChunksResponse,
   RagHealth,
@@ -72,6 +74,29 @@ export function fetchConsoleHealth(baseUrl: string): Promise<RegistryHealth> {
 
 export function fetchModules(baseUrl: string): Promise<ModulesResponse> {
   return requestJson<ModulesResponse>(endpoint(baseUrl, "/api/modules"));
+}
+
+export function fetchPipelines(baseUrl: string): Promise<PipelinesResponse> {
+  return requestJson<PipelinesResponse>(endpoint(baseUrl, "/api/pipelines"));
+}
+
+export function fetchActivePipeline(
+  baseUrl: string,
+): Promise<ActivePipelineResponse> {
+  return requestJson<ActivePipelineResponse>(
+    endpoint(baseUrl, "/api/pipelines/active"),
+  );
+}
+
+export function updateActivePipeline(
+  baseUrl: string,
+  profileId: string,
+): Promise<ActivePipelineResponse> {
+  return sendJson<ActivePipelineResponse>(
+    endpoint(baseUrl, "/api/pipelines/active"),
+    "PATCH",
+    { profile_id: profileId },
+  );
 }
 
 export function fetchRuntimeConfig(
