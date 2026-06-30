@@ -476,6 +476,27 @@ const graphEdgesPayload = {
   ],
 };
 
+const graphNodePayload = {
+  ok: true,
+  node: graphNodesPayload.nodes[0],
+};
+
+const graphNodeNeighborsPayload = {
+  ok: true,
+  center: graphNodesPayload.nodes[0],
+  incoming_edges: [],
+  outgoing_edges: graphEdgesPayload.edges,
+  neighbor_nodes: [graphNodesPayload.nodes[1]],
+  count: {
+    incoming_edges: 0,
+    outgoing_edges: 1,
+    neighbor_nodes: 1,
+  },
+  limit: 50,
+  offset: 0,
+  has_more: false,
+};
+
 const runtimeConfigPatchSpy = vi.fn();
 
 function jsonResponse(payload: unknown): Response {
@@ -533,11 +554,44 @@ function stubConsoleFetch(): void {
       if (url.endsWith("/api/graph-rag/health")) {
         return Promise.resolve(jsonResponse(graphHealthPayload));
       }
+      if (url.includes("/api/graph-rag/nodes/person_ada/neighbors")) {
+        return Promise.resolve(jsonResponse(graphNodeNeighborsPayload));
+      }
+      if (url.endsWith("/api/graph-rag/nodes/person_ada")) {
+        return Promise.resolve(jsonResponse(graphNodePayload));
+      }
       if (url.includes("/api/graph-rag/nodes")) {
         return Promise.resolve(jsonResponse(graphNodesPayload));
       }
       if (url.includes("/api/graph-rag/edges")) {
         return Promise.resolve(jsonResponse(graphEdgesPayload));
+      }
+      if (url.endsWith("/api/graph-rag/import/csv")) {
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            partial: false,
+            job: {
+              job_id: "graph_csv_import_1",
+              source: "webui-csv-import",
+              status: "completed",
+              node_count: 2,
+              edge_count: 1,
+              error_message: null,
+              created_at: "2026-06-18T00:00:00Z",
+              finished_at: "2026-06-18T00:00:00Z",
+            },
+            imported: {
+              nodes: graphNodesPayload.nodes,
+              edges: graphEdgesPayload.edges,
+            },
+            report: {
+              nodes: { inserted: 2, updated: 0, total: 2 },
+              edges: { inserted: 1, updated: 0, total: 1 },
+            },
+            errors: [],
+          }),
+        );
       }
       if (url.endsWith("/api/graph-rag/import/structured")) {
         return Promise.resolve(
@@ -681,9 +735,28 @@ describe("ConsoleOverview", () => {
     await wrapper.get("button.nav-item:nth-of-type(10)").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Structured Graph Import");
+    expect(wrapper.text()).toContain("CSV TABLE IMPORT");
+    expect(wrapper.text()).toContain("nodes_csv");
     expect(wrapper.text()).toContain("graph-rag.db");
     expect(wrapper.text()).toContain("person_ada");
     expect(wrapper.text()).toContain("person_ada -[builds]-> project_unirag");
+
+    await wrapper
+      .findAll(".graph-node-list button")
+      .find((button) => button.text().includes("person_ada"))!
+      .trigger("click");
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Node detail");
+    expect(wrapper.text()).toContain("One-hop graph view");
+    expect(wrapper.text()).toContain("1 neighbors");
+
+    await wrapper
+      .findAll(".panel-actions .el-button")
+      .find((button) => button.text().includes("Import CSV graph"))!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("CSV imported nodes 2 inserted / 0 updated");
   });
 
   it("shows a retryable error when the backend is offline", async () => {

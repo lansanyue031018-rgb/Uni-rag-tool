@@ -538,6 +538,27 @@ export interface GraphEdgesResponse {
   has_more: boolean;
 }
 
+export interface GraphNodeResponse {
+  ok: boolean;
+  node: GraphNode;
+}
+
+export interface GraphNodeNeighborsResponse {
+  ok: boolean;
+  center: GraphNode;
+  incoming_edges: GraphEdge[];
+  outgoing_edges: GraphEdge[];
+  neighbor_nodes: GraphNode[];
+  count: {
+    incoming_edges: number;
+    outgoing_edges: number;
+    neighbor_nodes: number;
+  };
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
 export interface StructuredGraphImportPayload {
   source?: string;
   nodes: Array<{
@@ -575,4 +596,33 @@ export interface StructuredGraphImportResponse {
   };
   code?: string;
   message?: string;
+}
+
+export interface CsvGraphImportPayload {
+  source?: string;
+  nodes_csv: string;
+  edges_csv: string;
+}
+
+export interface CsvGraphImportError {
+  line: number;
+  field: string;
+  message: string;
+}
+
+export interface CsvGraphImportResponse extends StructuredGraphImportResponse {
+  partial?: boolean;
+  report?: {
+    nodes: {
+      inserted: number;
+      updated: number;
+      total: number;
+    };
+    edges: {
+      inserted: number;
+      updated: number;
+      total: number;
+    };
+  };
+  errors?: CsvGraphImportError[];
 }

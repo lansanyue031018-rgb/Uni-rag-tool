@@ -7,6 +7,8 @@ import {
   fetchAuditLogs,
   fetchConsoleHealth,
   fetchGraphEdges,
+  fetchGraphNode,
+  fetchGraphNodeNeighbors,
   fetchGraphNodes,
   fetchGraphRagHealth,
   fetchInterfaceCapabilities,
@@ -15,6 +17,7 @@ import {
   fetchRuntimeConfig,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
+  importCsvGraph,
   importStructuredGraph,
   updateRuntimeConfig,
 } from "../api/console";
@@ -22,6 +25,8 @@ import type {
   InterfaceConnector,
   ModuleInfo,
   ModuleStatus,
+  GraphNode,
+  GraphNodeNeighborsResponse,
   RuntimeConfigField,
   VisualizationChunkItem,
   StructuredGraphImportPayload,
@@ -49,6 +54,21 @@ const selectedConfigModule = ref<ModuleInfo | null>(null);
 const isConfigDialogOpen = ref(false);
 const configDraft = ref<Record<string, string>>({});
 const configSaveMessage = ref("");
+const sampleNodesCsv = `node_id,name,type,properties_json
+person_ada,Ada Lovelace,person,"{""role"":""mathematician"",""country"":""UK""}"
+project_unirag,UniRAG Local Tool,project,"{""domain"":""local-rag"",""stage"":""graph-rag-phase-2""}"
+concept_graph_rag,Graph RAG,concept,"{""description"":""nodes and edges stored separately from ordinary RAG chunks""}"`;
+const sampleEdgesCsv = `edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json
+edge_ada_unirag,person_ada,project_unirag,contributes_to,Ada contributes graph reasoning examples to UniRAG.,0.92,"{""source_type"":""sample""}"
+edge_unirag_graph,project_unirag,concept_graph_rag,implements,UniRAG stores graph nodes and graph edges in an independent SQLite database.,0.88,"{""source_type"":""sample""}"
+edge_ada_graph,person_ada,concept_graph_rag,studies,Ada studies graph-based retrieval workflows.,0.74,"{""source_type"":""sample""}"`;
+const graphNodesCsvDraft = ref(sampleNodesCsv);
+const graphEdgesCsvDraft = ref(sampleEdgesCsv);
+const graphCsvImportMessage = ref("");
+const graphCsvImportErrors = ref<Array<{ line: number; field: string; message: string }>>([]);
+const selectedGraphNode = ref<GraphNode | null>(null);
+const selectedGraphNeighbors = ref<GraphNodeNeighborsResponse | null>(null);
+const graphBrowseMessage = ref("");
 const graphImportDraft = ref(`{
   "source": "manual-structured-import",
   "nodes": [
@@ -317,15 +337,65 @@ function nextMemoryPage(): void {
   }
 }
 
+function fillGraphCsvExample(): void {
+  graphNodesCsvDraft.value = sampleNodesCsv;
+  graphEdgesCsvDraft.value = sampleEdgesCsv;
+  graphCsvImportMessage.value = "Sample CSV loaded.";
+  graphCsvImportErrors.value = [];
+}
+
+async function refreshGraphViews(): Promise<void> {
+  await graphHealthQuery.refetch();
+  await graphNodesQuery.refetch();
+  await graphEdgesQuery.refetch();
+  if (selectedGraphNode.value) {
+    await selectGraphNode(selectedGraphNode.value.node_id);
+  }
+}
+
+async function submitCsvGraphImport(): Promise<void> {
+  graphCsvImportMessage.value = "";
+  graphCsvImportErrors.value = [];
+  const result = await importCsvGraph(runtimeConfig.apiBaseUrl, {
+    source: "webui-csv-import",
+    nodes_csv: graphNodesCsvDraft.value,
+    edges_csv: graphEdgesCsvDraft.value,
+  });
+  graphCsvImportErrors.value = result.errors ?? [];
+  if (!result.ok) {
+    graphCsvImportMessage.value = `CSV import failed. No graph rows were written. ${graphCsvImportErrors.value.length} error(s).`;
+    return;
+  }
+  graphCsvImportMessage.value =
+    `CSV imported nodes ${result.report?.nodes.inserted ?? 0} inserted / ${result.report?.nodes.updated ?? 0} updated, ` +
+    `edges ${result.report?.edges.inserted ?? 0} inserted / ${result.report?.edges.updated ?? 0} updated.`;
+  await refreshGraphViews();
+}
+
+async function selectGraphNode(nodeId: string): Promise<void> {
+  graphBrowseMessage.value = "";
+  try {
+    const [nodeResult, neighborsResult] = await Promise.all([
+      fetchGraphNode(runtimeConfig.apiBaseUrl, nodeId),
+      fetchGraphNodeNeighbors(runtimeConfig.apiBaseUrl, nodeId),
+    ]);
+    selectedGraphNode.value = nodeResult.node;
+    selectedGraphNeighbors.value = neighborsResult;
+  } catch (error) {
+    selectedGraphNode.value = null;
+    selectedGraphNeighbors.value = null;
+    graphBrowseMessage.value =
+      error instanceof Error ? error.message : "Failed to load graph node.";
+  }
+}
+
 async function submitStructuredGraphImport(): Promise<void> {
   graphImportMessage.value = "";
   try {
     const payload = JSON.parse(graphImportDraft.value) as StructuredGraphImportPayload;
     const result = await importStructuredGraph(runtimeConfig.apiBaseUrl, payload);
     graphImportMessage.value = `Imported ${result.job?.node_count ?? 0} nodes and ${result.job?.edge_count ?? 0} edges.`;
-    await graphHealthQuery.refetch();
-    await graphNodesQuery.refetch();
-    await graphEdgesQuery.refetch();
+    await refreshGraphViews();
   } catch (error) {
     graphImportMessage.value =
       error instanceof Error ? error.message : "Graph import failed.";
@@ -813,6 +883,48 @@ async function submitStructuredGraphImport(): Promise<void> {
 
           <div class="rag-admin-grid">
             <article class="rag-admin-card wide-card">
+              <span class="eyebrow">CSV TABLE IMPORT</span>
+              <h3>Import graph nodes and edges CSV</h3>
+              <p class="empty-state">
+                nodes CSV fields: node_id,name,type,properties_json. edges CSV
+                fields: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json.
+                The import is all-or-nothing; validation errors do not write graph rows.
+              </p>
+              <label class="graph-csv-field">
+                <span>nodes_csv</span>
+                <textarea
+                  v-model="graphNodesCsvDraft"
+                  class="rag-textarea"
+                  rows="7"
+                  spellcheck="false"
+                />
+              </label>
+              <label class="graph-csv-field">
+                <span>edges_csv</span>
+                <textarea
+                  v-model="graphEdgesCsvDraft"
+                  class="rag-textarea"
+                  rows="7"
+                  spellcheck="false"
+                />
+              </label>
+              <div class="panel-actions">
+                <ElButton type="primary" @click="submitCsvGraphImport">
+                  Import CSV graph
+                </ElButton>
+                <ElButton @click="fillGraphCsvExample">
+                  Fill sample CSV
+                </ElButton>
+                <span>{{ graphCsvImportMessage }}</span>
+              </div>
+              <ul v-if="graphCsvImportErrors.length > 0" class="graph-error-list">
+                <li v-for="error in graphCsvImportErrors" :key="`${error.line}-${error.field}-${error.message}`">
+                  line {{ error.line }} / {{ error.field }}: {{ error.message }}
+                </li>
+              </ul>
+            </article>
+
+            <article class="rag-admin-card wide-card">
               <span class="eyebrow">STRUCTURED IMPORT</span>
               <h3>Import nodes and edges JSON</h3>
               <textarea
@@ -832,19 +944,24 @@ async function submitStructuredGraphImport(): Promise<void> {
 
           <div class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Nodes</span>
+              <span>Nodes - click to browse neighbors</span>
               <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
-              <div class="capability-list">
-                <span
+              <div class="chunk-list graph-node-list">
+                <button
                   v-for="node in graphNodesQuery.data.value?.nodes ?? []"
                   :key="node.node_id"
+                  type="button"
+                  :class="{ active: selectedGraphNode?.node_id === node.node_id }"
+                  @click="selectGraphNode(node.node_id)"
                 >
-                  {{ node.node_id }} / {{ node.type }} / {{ node.name }}
-                </span>
-                <span v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0">
-                  no graph nodes yet
-                </span>
+                  <span>{{ node.node_id }} / {{ node.type }}</span>
+                  <strong>{{ node.name }}</strong>
+                  <small>{{ node.source ?? "unknown_source" }}</small>
+                </button>
               </div>
+              <p v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0" class="empty-state">
+                no graph nodes yet
+              </p>
             </article>
 
             <article class="memory-map-card">
@@ -859,6 +976,107 @@ async function submitStructuredGraphImport(): Promise<void> {
                 </span>
                 <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
                   no graph edges yet
+                </span>
+              </div>
+            </article>
+          </div>
+
+          <div class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>Node detail</span>
+              <strong>{{ selectedGraphNode?.name ?? "Select a node" }}</strong>
+              <p v-if="selectedGraphNode">
+                {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
+                source: {{ selectedGraphNode.source ?? "unknown_source" }}
+              </p>
+              <p v-else>
+                Select a graph node to load one-hop incoming and outgoing edges.
+              </p>
+              <div v-if="selectedGraphNode" class="connector-meta">
+                <span>created: {{ selectedGraphNode.created_at }}</span>
+                <span>updated: {{ selectedGraphNode.updated_at }}</span>
+                <span>properties: {{ JSON.stringify(selectedGraphNode.properties) }}</span>
+              </div>
+              <p v-if="graphBrowseMessage" class="rag-message error">
+                {{ graphBrowseMessage }}
+              </p>
+            </article>
+
+            <article class="memory-map-card">
+              <span>One-hop graph view</span>
+              <strong>{{ selectedGraphNeighbors?.count.neighbor_nodes ?? 0 }} neighbors</strong>
+              <p>
+                Lightweight SVG one-hop view. This is not Canvas, not a large graph
+                editor, and not graph vector retrieval.
+              </p>
+              <svg
+                v-if="selectedGraphNode && selectedGraphNeighbors"
+                class="graph-neighbor-svg"
+                viewBox="0 0 420 220"
+                role="img"
+                aria-label="One hop graph view"
+              >
+                <line
+                  v-for="(neighbor, index) in selectedGraphNeighbors.neighbor_nodes"
+                  :key="`${neighbor.node_id}-line`"
+                  x1="210"
+                  y1="110"
+                  :x2="80 + index * 130"
+                  :y2="55 + (index % 2) * 110"
+                />
+                <circle cx="210" cy="110" r="32" class="graph-center-node" />
+                <text x="210" y="115" text-anchor="middle">{{ selectedGraphNode.name }}</text>
+                <g
+                  v-for="(neighbor, index) in selectedGraphNeighbors.neighbor_nodes"
+                  :key="neighbor.node_id"
+                >
+                  <circle
+                    :cx="80 + index * 130"
+                    :cy="55 + (index % 2) * 110"
+                    r="26"
+                    class="graph-neighbor-node"
+                  />
+                  <text
+                    :x="80 + index * 130"
+                    :y="60 + (index % 2) * 110"
+                    text-anchor="middle"
+                  >
+                    {{ neighbor.name }}
+                  </text>
+                </g>
+              </svg>
+            </article>
+          </div>
+
+          <div v-if="selectedGraphNeighbors" class="memory-map-grid">
+            <article class="memory-map-card">
+              <span>Incoming edges</span>
+              <strong>{{ selectedGraphNeighbors.count.incoming_edges }}</strong>
+              <div class="capability-list">
+                <span
+                  v-for="edge in selectedGraphNeighbors.incoming_edges"
+                  :key="edge.edge_id"
+                >
+                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
+                </span>
+                <span v-if="selectedGraphNeighbors.incoming_edges.length === 0">
+                  no incoming edges
+                </span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>Outgoing edges</span>
+              <strong>{{ selectedGraphNeighbors.count.outgoing_edges }}</strong>
+              <div class="capability-list">
+                <span
+                  v-for="edge in selectedGraphNeighbors.outgoing_edges"
+                  :key="edge.edge_id"
+                >
+                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
+                </span>
+                <span v-if="selectedGraphNeighbors.outgoing_edges.length === 0">
+                  no outgoing edges
                 </span>
               </div>
             </article>

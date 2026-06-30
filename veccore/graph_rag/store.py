@@ -191,6 +191,24 @@ class SQLiteGraphRagStore:
             },
         }
 
+    def record_failed_import(self, *, source: str, error_message: str) -> dict[str, Any]:
+        now = utc_now()
+        job_id = f"graph_import_{uuid4().hex}"
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO graph_import_jobs
+                (job_id, source, status, node_count, edge_count, error_message,
+                 created_at, finished_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (job_id, source, "failed", 0, 0, error_message, now, utc_now()),
+            )
+        job = self.get_import_job(job_id)
+        if job is None:
+            raise RuntimeError("failed import job was not persisted")
+        return job
+
     def _upsert_node(self, node: dict[str, Any], source: str, now: str) -> dict[str, Any]:
         node_id = str(node.get("node_id") or f"graph_node_{uuid4().hex}")
         name = str(node.get("name") or "").strip()
@@ -277,6 +295,56 @@ class SQLiteGraphRagStore:
             (edge_id,),
         ).fetchone()
         return self._edge_from_row(row) if row else None
+
+    def get_node_neighbors(
+        self,
+        node_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any] | None:
+        center = self.get_node(node_id)
+        if center is None:
+            return None
+
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        rows = self._conn.execute(
+            """
+            SELECT * FROM graph_edges
+            WHERE source_node_id = ? OR target_node_id = ?
+            ORDER BY updated_at DESC, edge_id ASC
+            LIMIT ? OFFSET ?
+            """,
+            (node_id, node_id, limit + 1, offset),
+        ).fetchall()
+        edges = [self._edge_from_row(row) for row in rows[:limit]]
+        incoming = [edge for edge in edges if edge["target_node_id"] == node_id]
+        outgoing = [edge for edge in edges if edge["source_node_id"] == node_id]
+        neighbor_ids = {
+            edge["source_node_id"] if edge["target_node_id"] == node_id else edge["target_node_id"]
+            for edge in edges
+        }
+        neighbor_nodes = [
+            node
+            for node in (self.get_node(neighbor_id) for neighbor_id in sorted(neighbor_ids))
+            if node is not None
+        ]
+        return {
+            "ok": True,
+            "center": center,
+            "incoming_edges": incoming,
+            "outgoing_edges": outgoing,
+            "neighbor_nodes": neighbor_nodes,
+            "count": {
+                "incoming_edges": len(incoming),
+                "outgoing_edges": len(outgoing),
+                "neighbor_nodes": len(neighbor_nodes),
+            },
+            "limit": limit,
+            "offset": offset,
+            "has_more": len(rows) > limit,
+        }
 
     def list_nodes(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))

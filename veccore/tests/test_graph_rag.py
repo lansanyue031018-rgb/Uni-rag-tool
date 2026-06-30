@@ -15,6 +15,15 @@ from veccore.rag.service import RagService
 from veccore.tests.test_rag_runtime import FakeEmbedder
 from veccore.vectorstores.sqlite_blob import SQLiteBlobVectorStore
 
+NODES_CSV = """node_id,name,type,properties_json
+person_ada,Ada,person,"{""role"":""builder""}"
+project_unirag,UniRAG,project,"{""stage"":""phase-2""}"
+"""
+
+EDGES_CSV = """edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json
+edge_ada_unirag,person_ada,project_unirag,builds,Ada builds UniRAG.,0.9,"{""source"":""unit-test""}"
+"""
+
 
 class GraphRagApiTests(unittest.TestCase):
     def build_graph_service(self, tmpdir: str) -> GraphRagService:
@@ -122,6 +131,110 @@ class GraphRagApiTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_csv_import_writes_nodes_edges_and_reports_insert_update(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                imported = service.import_csv(
+                    source="csv-unit-test",
+                    nodes_csv=NODES_CSV,
+                    edges_csv=EDGES_CSV,
+                )
+                updated = service.import_csv(
+                    source="csv-unit-test",
+                    nodes_csv=NODES_CSV.replace("Ada,person", "Ada Updated,person"),
+                    edges_csv=EDGES_CSV,
+                )
+
+                self.assertTrue(imported["ok"])
+                self.assertFalse(imported["partial"])
+                self.assertEqual(2, imported["report"]["nodes"]["inserted"])
+                self.assertEqual(1, imported["report"]["edges"]["inserted"])
+                self.assertEqual([], imported["errors"])
+                self.assertEqual("completed", imported["job"]["status"])
+                self.assertEqual(2, service.list_nodes()["count"])
+                self.assertEqual(1, service.list_edges()["count"])
+                self.assertTrue(updated["ok"])
+                self.assertEqual(0, updated["report"]["nodes"]["inserted"])
+                self.assertEqual(2, updated["report"]["nodes"]["updated"])
+                self.assertEqual("Ada Updated", service.get_node("person_ada")["name"])
+            finally:
+                service.close()
+
+    def test_csv_import_missing_required_column_fails_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                result = service.import_csv(
+                    source="bad-csv",
+                    nodes_csv="node_id,name,properties_json\nnode_a,A,{}\n",
+                    edges_csv="",
+                )
+
+                self.assertFalse(result["ok"])
+                self.assertFalse(result["partial"])
+                self.assertEqual("failed", result["job"]["status"])
+                self.assertEqual(1, result["errors"][0]["line"])
+                self.assertIn("type", result["errors"][0]["field"])
+                self.assertEqual(0, service.list_nodes()["count"])
+            finally:
+                service.close()
+
+    def test_csv_import_invalid_properties_json_fails_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                result = service.import_csv(
+                    source="bad-json",
+                    nodes_csv=(
+                        "node_id,name,type,properties_json\n"
+                        "node_a,A,concept,{bad json}\n"
+                    ),
+                    edges_csv="",
+                )
+
+                self.assertFalse(result["ok"])
+                self.assertEqual("properties_json", result["errors"][0]["field"])
+                self.assertEqual(0, service.list_nodes()["count"])
+            finally:
+                service.close()
+
+    def test_csv_import_confidence_out_of_range_fails_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                result = service.import_csv(
+                    source="bad-confidence",
+                    nodes_csv=NODES_CSV,
+                    edges_csv=EDGES_CSV.replace(",0.9,", ",1.2,"),
+                )
+
+                self.assertFalse(result["ok"])
+                self.assertEqual("confidence", result["errors"][0]["field"])
+                self.assertEqual(0, service.list_nodes()["count"])
+                self.assertEqual(0, service.list_edges()["count"])
+            finally:
+                service.close()
+
+    def test_csv_import_missing_edge_reference_fails_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                result = service.import_csv(
+                    source="bad-reference",
+                    nodes_csv=NODES_CSV.replace(
+                        "project_unirag,UniRAG,project,\"{\"\"stage\"\":\"\"phase-2\"\"}\"\n",
+                        "",
+                    ),
+                    edges_csv=EDGES_CSV,
+                )
+
+                self.assertFalse(result["ok"])
+                self.assertEqual("target_node_id", result["errors"][0]["field"])
+                self.assertEqual(0, service.list_nodes()["count"])
+            finally:
+                service.close()
+
     def test_nodes_and_edges_lists_clamp_pagination_bounds(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             service = self.build_graph_service(tmpdir)
@@ -151,6 +264,34 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(1, edges["limit"])
                 self.assertEqual(0, edges["offset"])
                 self.assertEqual(1, edges["count"])
+            finally:
+                service.close()
+
+    def test_get_node_and_neighbors_returns_one_hop_graph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                service.import_csv(
+                    source="neighbors-test",
+                    nodes_csv=NODES_CSV
+                    + 'concept_graph,Graph RAG,concept,"{""kind"":""concept""}"\n',
+                    edges_csv=EDGES_CSV
+                    + 'edge_graph_ada,concept_graph,person_ada,informs,Graph informs Ada.,0.7,"{}"\n',
+                )
+
+                node = service.get_node("person_ada")
+                neighbors = service.get_node_neighbors("person_ada", limit=10)
+
+                self.assertIsNotNone(node)
+                self.assertEqual("Ada", node["name"])
+                self.assertIsNotNone(neighbors)
+                self.assertEqual("person_ada", neighbors["center"]["node_id"])
+                self.assertEqual(1, neighbors["count"]["incoming_edges"])
+                self.assertEqual(1, neighbors["count"]["outgoing_edges"])
+                self.assertEqual(
+                    {"concept_graph", "project_unirag"},
+                    {node["node_id"] for node in neighbors["neighbor_nodes"]},
+                )
             finally:
                 service.close()
 
@@ -195,6 +336,38 @@ class GraphRagApiTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_graph_rag_api_exposes_csv_import_node_detail_and_neighbors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                app = FastAPI()
+                app.include_router(create_graph_rag_router(lambda: service))
+                client = TestClient(app)
+
+                imported = client.post(
+                    "/api/graph-rag/import/csv",
+                    json={
+                        "source": "api-csv-test",
+                        "nodes_csv": NODES_CSV,
+                        "edges_csv": EDGES_CSV,
+                    },
+                )
+                node = client.get("/api/graph-rag/nodes/person_ada")
+                neighbors = client.get("/api/graph-rag/nodes/person_ada/neighbors")
+                missing = client.get("/api/graph-rag/nodes/missing_node")
+
+                self.assertEqual(200, imported.status_code)
+                self.assertTrue(imported.json()["ok"])
+                self.assertEqual(2, imported.json()["report"]["nodes"]["inserted"])
+                self.assertEqual(200, node.status_code)
+                self.assertEqual("Ada", node.json()["node"]["name"])
+                self.assertEqual(200, neighbors.status_code)
+                self.assertEqual(1, neighbors.json()["count"]["outgoing_edges"])
+                self.assertEqual("project_unirag", neighbors.json()["neighbor_nodes"][0]["node_id"])
+                self.assertEqual(404, missing.status_code)
+            finally:
+                service.close()
+
     def test_invalid_graph_import_does_not_break_rag_health_or_search(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             graph_service = self.build_graph_service(tmpdir)
@@ -232,6 +405,46 @@ class GraphRagApiTests(unittest.TestCase):
 
                 self.assertEqual(400, invalid.status_code)
                 self.assertEqual("INVALID_GRAPH_IMPORT", invalid.json()["detail"]["code"])
+                self.assertEqual(200, rag_health.status_code)
+                self.assertEqual("ok", rag_health.json()["status"])
+                self.assertEqual(200, rag_search.status_code)
+                self.assertTrue(rag_search.json()["results"])
+            finally:
+                graph_service.close()
+                rag_service.close()
+
+    def test_invalid_graph_csv_import_does_not_break_rag_health_or_search(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            graph_service = self.build_graph_service(tmpdir)
+            rag_service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "rag.db")),
+                embedder=FakeEmbedder(),
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                rag_service.ingest_demo(texts=["ordinary rag survives graph csv failure"])
+
+                app = FastAPI()
+                app.include_router(create_graph_rag_router(lambda: graph_service))
+                app.include_router(create_rag_router(lambda: rag_service))
+                client = TestClient(app, raise_server_exceptions=False)
+
+                invalid = client.post(
+                    "/api/graph-rag/import/csv",
+                    json={
+                        "nodes_csv": NODES_CSV,
+                        "edges_csv": EDGES_CSV.replace("project_unirag", "missing_node"),
+                    },
+                )
+                rag_health = client.get("/api/rag/health")
+                rag_search = client.post(
+                    "/api/search/test",
+                    json={"query": "ordinary rag", "top_k": 1},
+                )
+
+                self.assertEqual(200, invalid.status_code)
+                self.assertFalse(invalid.json()["ok"])
+                self.assertEqual(0, graph_service.list_nodes()["count"])
                 self.assertEqual(200, rag_health.status_code)
                 self.assertEqual("ok", rag_health.json()["status"])
                 self.assertEqual(200, rag_search.status_code)

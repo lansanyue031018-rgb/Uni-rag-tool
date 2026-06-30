@@ -859,6 +859,67 @@ code {
   box-shadow: inset 3px 0 var(--green);
 }
 
+.graph-csv-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.graph-csv-field > span {
+  color: var(--green-dark);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.graph-error-list {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 12px 14px 12px 28px;
+  border: 1px solid #e7b7a4;
+  border-radius: 10px;
+  color: #8d3f1e;
+  background: #fff0e7;
+  font-size: 12px;
+}
+
+.graph-node-list {
+  max-height: 440px;
+}
+
+.graph-neighbor-svg {
+  width: 100%;
+  min-height: 220px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfbf8;
+}
+
+.graph-neighbor-svg line {
+  stroke: #b7c4b9;
+  stroke-width: 2;
+}
+
+.graph-neighbor-svg circle {
+  stroke: var(--green);
+  stroke-width: 2;
+}
+
+.graph-center-node {
+  fill: #dff2de;
+}
+
+.graph-neighbor-node {
+  fill: #fff;
+}
+
+.graph-neighbor-svg text {
+  fill: var(--green-dark);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .chunk-filter-row {
   display: flex;
   flex-wrap: wrap;
