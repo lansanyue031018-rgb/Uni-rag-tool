@@ -5,11 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 
-def import_structured(service: Any, **payload: Any) -> dict[str, object]:
+def import_structured(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object]:
+    payload.pop("surface", None)
+    payload.pop("import_type", None)
     return service.import_structured(**payload)
 
 
-def import_csv(service: Any, **payload: Any) -> dict[str, object]:
+def import_csv(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object]:
+    payload.pop("surface", None)
+    payload.pop("import_type", None)
     return service.import_csv(**payload)
 
 
@@ -35,11 +39,37 @@ def graph_node_edge_embedding_placeholder(*_: Any, **__: Any) -> dict[str, objec
     }
 
 
-def store_graph(service: Any, **payload: Any) -> dict[str, object]:
+def store_graph(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object]:
+    payload.pop("surface", None)
+    action = str(payload.pop("action", "import"))
+    if action == "nodes":
+        return service.list_nodes(**payload)
+    if action == "edges":
+        return service.list_edges(**payload)
+    if action == "node":
+        node_id = str(payload.get("node_id") or "")
+        node = service.get_node(node_id)
+        if node is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_NODE_NOT_FOUND",
+                "message": f"Graph node '{node_id}' was not found.",
+            }
+        return {"ok": True, "node": node}
+    if action == "nodes_edges":
+        limit = int(payload.get("limit", 50))
+        offset = int(payload.get("offset", 0))
+        return {
+            "ok": True,
+            "mode": "node_edge_management",
+            "nodes": service.list_nodes(limit=limit, offset=offset),
+            "edges": service.list_edges(limit=limit, offset=offset),
+        }
     return service.import_structured(**payload)
 
 
-def browse_graph(service: Any, **payload: Any) -> dict[str, object] | None:
+def browse_graph(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object] | None:
+    payload.pop("surface", None)
     node_id = str(payload.get("node_id") or "")
     return service.get_node_neighbors(node_id)
 
@@ -57,11 +87,20 @@ def rerank_graph_passthrough(results: list[dict[str, object]]) -> list[dict[str,
     return results
 
 
-def visualize_graph(service: Any, **payload: Any) -> dict[str, object] | None:
+def visualize_graph(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object] | None:
+    payload.pop("surface", None)
     node_id = str(payload.get("node_id") or "")
     if node_id:
         return service.get_node_neighbors(node_id)
-    return service.list_nodes()
+    limit = int(payload.get("limit", 50))
+    offset = int(payload.get("offset", 0))
+    return {
+        "ok": True,
+        "mode": "graph_knowledge_view",
+        "health": service.health(),
+        "nodes": service.list_nodes(limit=limit, offset=offset),
+        "edges": service.list_edges(limit=limit, offset=offset),
+    }
 
 
 def graph_eval_later_placeholder(*_: Any, **__: Any) -> dict[str, object]:

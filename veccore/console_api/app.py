@@ -13,6 +13,7 @@ from .modules import (
     module_registry_health_payload,
 )
 from .pipelines import create_pipelines_router, default_pipeline_configuration
+from .pipeline_runtime import create_pipeline_runtime_router
 from .rag import create_rag_router
 from .runtime_config import create_runtime_config_router
 from .visualization import create_visualization_router
@@ -20,6 +21,7 @@ from .visualization import create_visualization_router
 app = FastAPI(title="UniRAG VecCore Console", version="0.1.0")
 app.include_router(create_modules_router())
 app.include_router(create_pipelines_router())
+app.include_router(create_pipeline_runtime_router())
 app.include_router(create_rag_router())
 app.include_router(create_runtime_config_router())
 app.include_router(create_interface_router())

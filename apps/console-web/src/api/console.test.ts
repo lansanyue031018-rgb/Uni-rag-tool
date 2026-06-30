@@ -113,12 +113,12 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
-      "http://127.0.0.1:8765/api/visualization/chunks?limit=20&offset=0",
+      "http://127.0.0.1:8765/api/pipeline/memory?view=chunks&limit=20&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       4,
-      "http://127.0.0.1:8765/api/visualization/graph?limit=20&offset=0",
+      "http://127.0.0.1:8765/api/pipeline/memory?view=graph&limit=20&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -128,22 +128,22 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       6,
-      "http://127.0.0.1:8765/api/graph-rag/nodes?limit=50&offset=0",
+      "http://127.0.0.1:8765/api/pipeline/manage?resource=nodes&limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       7,
-      "http://127.0.0.1:8765/api/graph-rag/edges?limit=50&offset=0",
+      "http://127.0.0.1:8765/api/pipeline/manage?resource=edges&limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       8,
-      "http://127.0.0.1:8765/api/graph-rag/nodes/node%2Fwith%20space",
+      "http://127.0.0.1:8765/api/pipeline/manage?resource=node&node_id=node%2Fwith%20space",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       9,
-      "http://127.0.0.1:8765/api/graph-rag/nodes/node%2Fwith%20space/neighbors?limit=50&offset=0",
+      "http://127.0.0.1:8765/api/pipeline/memory?view=graph&node_id=node%2Fwith%20space&limit=50&offset=0",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
   });
@@ -239,10 +239,11 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "http://127.0.0.1:8765/api/ingest/message",
+      "http://127.0.0.1:8765/api/pipeline/ingest",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
+          import_type: "message",
           content: "alpha",
           source: "console-web",
           role: "user",
@@ -252,7 +253,7 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
-      "http://127.0.0.1:8765/api/search/test",
+      "http://127.0.0.1:8765/api/pipeline/search",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -270,7 +271,7 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       5,
-      "http://127.0.0.1:8765/api/chunks?limit=50&offset=0&status=active",
+      "http://127.0.0.1:8765/api/pipeline/manage?resource=chunks&limit=50&offset=0&status=active",
       expect.objectContaining({ headers: { Accept: "application/json" } }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -293,7 +294,7 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       9,
-      "http://127.0.0.1:8765/api/reindex/embedding",
+      "http://127.0.0.1:8765/api/pipeline/reindex",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ scope: "stale" }),
@@ -323,10 +324,11 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       13,
-      "http://127.0.0.1:8765/api/eval/run",
+      "http://127.0.0.1:8765/api/pipeline/eval",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
+          action: "run",
           eval_query_id: "eval_query_1",
           retriever_id: "hybrid_search",
           top_k: 3,
@@ -355,10 +357,11 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       18,
-      "http://127.0.0.1:8765/api/graph-rag/import/structured",
+      "http://127.0.0.1:8765/api/pipeline/ingest",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
+          import_type: "structured",
           nodes: [{ node_id: "node_1", name: "Node 1" }],
           edges: [],
         }),
@@ -366,10 +369,11 @@ describe("Console API", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       19,
-      "http://127.0.0.1:8765/api/graph-rag/import/csv",
+      "http://127.0.0.1:8765/api/pipeline/ingest",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
+          import_type: "csv",
           source: "csv-test",
           nodes_csv: "node_id,name,type,properties_json\nnode_1,Node 1,concept,{}\n",
           edges_csv: "edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json\n",
@@ -390,7 +394,7 @@ describe("Console API", () => {
     await ingestDemoText("http://127.0.0.1:8765", "alpha");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:8765/api/ingest/message",
+      "http://127.0.0.1:8765/api/pipeline/ingest",
       expect.objectContaining({ method: "POST" }),
     );
   });

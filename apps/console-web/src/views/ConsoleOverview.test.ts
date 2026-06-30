@@ -656,6 +656,19 @@ function jsonResponse(payload: unknown): Response {
   });
 }
 
+function pipelineResponse(data: unknown, overrides: Record<string, unknown> = {}): Response {
+  return jsonResponse({
+    ok: true,
+    profile_id: activePipelineProfile,
+    stage_id: "test_stage",
+    module_id: "test_module",
+    implementation_path: "veccore.pipelines.test.noop",
+    output_kind: "test_output",
+    data,
+    ...overrides,
+  });
+}
+
 function stubConsoleFetch(): void {
   runtimeConfigPatchSpy.mockReset();
   activePipelineProfile = "vector_rag";
@@ -709,11 +722,14 @@ function stubConsoleFetch(): void {
       if (url.endsWith("/api/rag/health")) {
         return Promise.resolve(jsonResponse(ragHealthPayload));
       }
-      if (url.includes("/api/visualization/chunks")) {
-        return Promise.resolve(jsonResponse(visualizationChunksPayload));
+      if (url.includes("/api/pipeline/memory?view=chunks")) {
+        return Promise.resolve(pipelineResponse(visualizationChunksPayload));
       }
-      if (url.includes("/api/visualization/graph")) {
-        return Promise.resolve(jsonResponse(visualizationGraphPayload));
+      if (url.includes("/api/pipeline/memory?view=graph&node_id=person_ada")) {
+        return Promise.resolve(pipelineResponse(graphNodeNeighborsPayload));
+      }
+      if (url.includes("/api/pipeline/memory?view=graph")) {
+        return Promise.resolve(pipelineResponse(visualizationGraphPayload));
       }
       if (url.includes("/api/retrieval-logs")) {
         return Promise.resolve(jsonResponse(retrievalLogsPayload));
@@ -724,21 +740,43 @@ function stubConsoleFetch(): void {
       if (url.endsWith("/api/graph-rag/health")) {
         return Promise.resolve(jsonResponse(graphHealthPayload));
       }
-      if (url.includes("/api/graph-rag/nodes/person_ada/neighbors")) {
-        return Promise.resolve(jsonResponse(graphNodeNeighborsPayload));
+      if (url.includes("/api/pipeline/manage?resource=node&node_id=person_ada")) {
+        return Promise.resolve(pipelineResponse(graphNodePayload));
       }
-      if (url.endsWith("/api/graph-rag/nodes/person_ada")) {
-        return Promise.resolve(jsonResponse(graphNodePayload));
+      if (url.includes("/api/pipeline/manage?resource=nodes")) {
+        return Promise.resolve(pipelineResponse(graphNodesPayload));
       }
-      if (url.includes("/api/graph-rag/nodes")) {
-        return Promise.resolve(jsonResponse(graphNodesPayload));
+      if (url.includes("/api/pipeline/manage?resource=edges")) {
+        return Promise.resolve(pipelineResponse(graphEdgesPayload));
       }
-      if (url.includes("/api/graph-rag/edges")) {
-        return Promise.resolve(jsonResponse(graphEdgesPayload));
+      if (url.includes("/api/pipeline/manage?resource=chunks")) {
+        return Promise.resolve(pipelineResponse(chunksPayload));
       }
-      if (url.endsWith("/api/graph-rag/import/csv")) {
+      if (url.endsWith("/api/pipeline/ingest") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { import_type?: string };
+        if (body.import_type === "structured") {
+          return Promise.resolve(
+            pipelineResponse({
+              ok: true,
+              job: {
+                job_id: "graph_import_1",
+                source: "manual-structured-import",
+                status: "completed",
+                node_count: 2,
+                edge_count: 1,
+                error_message: null,
+                created_at: "2026-06-18T00:00:00Z",
+                finished_at: "2026-06-18T00:00:00Z",
+              },
+              imported: {
+                nodes: graphNodesPayload.nodes,
+                edges: graphEdgesPayload.edges,
+              },
+            }),
+          );
+        }
         return Promise.resolve(
-          jsonResponse({
+          pipelineResponse({
             ok: true,
             partial: false,
             job: {
@@ -760,27 +798,6 @@ function stubConsoleFetch(): void {
               edges: { inserted: 1, updated: 0, total: 1 },
             },
             errors: [],
-          }),
-        );
-      }
-      if (url.endsWith("/api/graph-rag/import/structured")) {
-        return Promise.resolve(
-          jsonResponse({
-            ok: true,
-            job: {
-              job_id: "graph_import_1",
-              source: "manual-structured-import",
-              status: "completed",
-              node_count: 2,
-              edge_count: 1,
-              error_message: null,
-              created_at: "2026-06-18T00:00:00Z",
-              finished_at: "2026-06-18T00:00:00Z",
-            },
-            imported: {
-              nodes: graphNodesPayload.nodes,
-              edges: graphEdgesPayload.edges,
-            },
           }),
         );
       }

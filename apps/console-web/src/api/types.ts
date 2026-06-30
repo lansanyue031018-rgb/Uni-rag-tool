@@ -78,6 +78,34 @@ export interface ActivePipelineResponse {
   restart_required?: boolean;
 }
 
+export interface PipelineStageContract {
+  profile_id: string;
+  stage_id: string;
+  input_kind: string;
+  output_kind: string;
+  selected_module_id: string;
+  implementation_path: string;
+}
+
+export interface PipelineSurfacesResponse {
+  ok: boolean;
+  active_profile_id: PipelineProfileId | string;
+  surfaces: Record<string, Record<string, unknown>>;
+  contracts: PipelineStageContract[];
+}
+
+export interface PipelineExecutionResponse<T> {
+  ok: boolean;
+  profile_id: PipelineProfileId | string;
+  stage_id: string;
+  module_id: string;
+  implementation_path: string;
+  output_kind: string;
+  data: T;
+  code?: string;
+  message?: string;
+}
+
 export interface RuntimeConfigField {
   name: string;
   label: string;
