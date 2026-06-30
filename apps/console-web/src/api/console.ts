@@ -19,6 +19,8 @@ import type {
   ModulesResponse,
   ActivePipelineResponse,
   PipelinesResponse,
+  PipelineExecutionResponse,
+  PipelineSurfacesResponse,
   RagChunkResponse,
   RagChunksResponse,
   RagHealth,
@@ -68,6 +70,10 @@ async function sendJson<T>(
   return (await response.json()) as T;
 }
 
+function unwrapPipelineData<T>(response: PipelineExecutionResponse<T>): T {
+  return response.data;
+}
+
 export function fetchConsoleHealth(baseUrl: string): Promise<RegistryHealth> {
   return requestJson<RegistryHealth>(endpoint(baseUrl, "/health"));
 }
@@ -85,6 +91,14 @@ export function fetchActivePipeline(
 ): Promise<ActivePipelineResponse> {
   return requestJson<ActivePipelineResponse>(
     endpoint(baseUrl, "/api/pipelines/active"),
+  );
+}
+
+export function fetchPipelineSurfaces(
+  baseUrl: string,
+): Promise<PipelineSurfacesResponse> {
+  return requestJson<PipelineSurfacesResponse>(
+    endpoint(baseUrl, "/api/pipeline/surfaces"),
   );
 }
 
@@ -139,9 +153,9 @@ export function fetchVisualizationChunks(
   limit = 20,
   offset = 0,
 ): Promise<VisualizationChunksResponse> {
-  return requestJson<VisualizationChunksResponse>(
-    endpoint(baseUrl, `/api/visualization/chunks?limit=${limit}&offset=${offset}`),
-  );
+  return requestJson<PipelineExecutionResponse<VisualizationChunksResponse>>(
+    endpoint(baseUrl, `/api/pipeline/memory?view=chunks&limit=${limit}&offset=${offset}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchVisualizationGraph(
@@ -149,9 +163,9 @@ export function fetchVisualizationGraph(
   limit = 20,
   offset = 0,
 ): Promise<VisualizationGraphResponse> {
-  return requestJson<VisualizationGraphResponse>(
-    endpoint(baseUrl, `/api/visualization/graph?limit=${limit}&offset=${offset}`),
-  );
+  return requestJson<PipelineExecutionResponse<VisualizationGraphResponse>>(
+    endpoint(baseUrl, `/api/pipeline/memory?view=graph&limit=${limit}&offset=${offset}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchRagHealth(baseUrl: string): Promise<RagHealth> {
@@ -162,16 +176,17 @@ export function ingestMessage(
   baseUrl: string,
   text: string,
 ): Promise<RagIngestResponse> {
-  return sendJson<RagIngestResponse>(
-    endpoint(baseUrl, "/api/ingest/message"),
+  return sendJson<PipelineExecutionResponse<RagIngestResponse>>(
+    endpoint(baseUrl, "/api/pipeline/ingest"),
     "POST",
     {
+      import_type: "message",
       content: text,
       source: "console-web",
       role: "user",
       metadata: { surface: "rag_admin_panel" },
     },
-  );
+  ).then(unwrapPipelineData);
 }
 
 export function ingestDemoText(
@@ -188,12 +203,12 @@ export function searchRag(
   retrieverId: RetrieverId = "semantic_search",
   debug = true,
 ): Promise<RagSearchResponse> {
-  return sendJson<RagSearchResponse>(endpoint(baseUrl, "/api/search/test"), "POST", {
+  return sendJson<PipelineExecutionResponse<RagSearchResponse>>(endpoint(baseUrl, "/api/pipeline/search"), "POST", {
     query,
     top_k: topK,
     retriever_id: retrieverId,
     debug,
-  });
+  }).then(unwrapPipelineData);
 }
 
 export function fetchRetrievalLogs(
@@ -220,9 +235,9 @@ export function fetchChunks(
   offset = 0,
   status: ChunkStatusFilter = "active",
 ): Promise<RagChunksResponse> {
-  return requestJson<RagChunksResponse>(
-    endpoint(baseUrl, `/api/chunks?limit=${limit}&offset=${offset}&status=${status}`),
-  );
+  return requestJson<PipelineExecutionResponse<RagChunksResponse>>(
+    endpoint(baseUrl, `/api/pipeline/manage?resource=chunks&limit=${limit}&offset=${offset}&status=${status}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchChunk(
@@ -291,11 +306,11 @@ export function reindexEmbeddings(
   baseUrl: string,
   scope: ReindexScope,
 ): Promise<ReindexEmbeddingResponse> {
-  return sendJson<ReindexEmbeddingResponse>(
-    endpoint(baseUrl, "/api/reindex/embedding"),
+  return sendJson<PipelineExecutionResponse<ReindexEmbeddingResponse>>(
+    endpoint(baseUrl, "/api/pipeline/reindex"),
     "POST",
     { scope },
-  );
+  ).then(unwrapPipelineData);
 }
 
 export function fetchReindexJobs(
@@ -335,11 +350,12 @@ export function runEval(
   retrieverId: RetrieverId,
   topK: number,
 ): Promise<EvalRunResponse> {
-  return sendJson<EvalRunResponse>(endpoint(baseUrl, "/api/eval/run"), "POST", {
+  return sendJson<PipelineExecutionResponse<EvalRunResponse>>(endpoint(baseUrl, "/api/pipeline/eval"), "POST", {
+    action: "run",
     eval_query_id: evalQueryId,
     retriever_id: retrieverId,
     top_k: topK,
-  });
+  }).then(unwrapPipelineData);
 }
 
 export function fetchEvalRuns(
@@ -360,9 +376,9 @@ export function fetchGraphNodes(
   limit = 50,
   offset = 0,
 ): Promise<GraphNodesResponse> {
-  return requestJson<GraphNodesResponse>(
-    endpoint(baseUrl, `/api/graph-rag/nodes?limit=${limit}&offset=${offset}`),
-  );
+  return requestJson<PipelineExecutionResponse<GraphNodesResponse>>(
+    endpoint(baseUrl, `/api/pipeline/manage?resource=nodes&limit=${limit}&offset=${offset}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchGraphEdges(
@@ -370,18 +386,18 @@ export function fetchGraphEdges(
   limit = 50,
   offset = 0,
 ): Promise<GraphEdgesResponse> {
-  return requestJson<GraphEdgesResponse>(
-    endpoint(baseUrl, `/api/graph-rag/edges?limit=${limit}&offset=${offset}`),
-  );
+  return requestJson<PipelineExecutionResponse<GraphEdgesResponse>>(
+    endpoint(baseUrl, `/api/pipeline/manage?resource=edges&limit=${limit}&offset=${offset}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchGraphNode(
   baseUrl: string,
   nodeId: string,
 ): Promise<GraphNodeResponse> {
-  return requestJson<GraphNodeResponse>(
-    endpoint(baseUrl, `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}`),
-  );
+  return requestJson<PipelineExecutionResponse<GraphNodeResponse>>(
+    endpoint(baseUrl, `/api/pipeline/manage?resource=node&node_id=${encodeURIComponent(nodeId)}`),
+  ).then(unwrapPipelineData);
 }
 
 export function fetchGraphNodeNeighbors(
@@ -390,32 +406,32 @@ export function fetchGraphNodeNeighbors(
   limit = 50,
   offset = 0,
 ): Promise<GraphNodeNeighborsResponse> {
-  return requestJson<GraphNodeNeighborsResponse>(
+  return requestJson<PipelineExecutionResponse<GraphNodeNeighborsResponse>>(
     endpoint(
       baseUrl,
-      `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}/neighbors?limit=${limit}&offset=${offset}`,
+      `/api/pipeline/memory?view=graph&node_id=${encodeURIComponent(nodeId)}&limit=${limit}&offset=${offset}`,
     ),
-  );
+  ).then(unwrapPipelineData);
 }
 
 export function importStructuredGraph(
   baseUrl: string,
   payload: StructuredGraphImportPayload,
 ): Promise<StructuredGraphImportResponse> {
-  return sendJson<StructuredGraphImportResponse>(
-    endpoint(baseUrl, "/api/graph-rag/import/structured"),
+  return sendJson<PipelineExecutionResponse<StructuredGraphImportResponse>>(
+    endpoint(baseUrl, "/api/pipeline/ingest"),
     "POST",
-    payload,
-  );
+    { import_type: "structured", ...payload },
+  ).then(unwrapPipelineData);
 }
 
 export function importCsvGraph(
   baseUrl: string,
   payload: CsvGraphImportPayload,
 ): Promise<CsvGraphImportResponse> {
-  return sendJson<CsvGraphImportResponse>(
-    endpoint(baseUrl, "/api/graph-rag/import/csv"),
+  return sendJson<PipelineExecutionResponse<CsvGraphImportResponse>>(
+    endpoint(baseUrl, "/api/pipeline/ingest"),
     "POST",
-    payload,
-  );
+    { import_type: "csv", ...payload },
+  ).then(unwrapPipelineData);
 }

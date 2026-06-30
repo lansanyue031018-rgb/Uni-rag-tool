@@ -153,6 +153,9 @@ const visualizationChunksQuery = useQuery({
       memoryPageSize,
       memoryOffset.value,
     ),
+  enabled: computed(
+    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") !== "graph_rag",
+  ),
 });
 
 const visualizationGraphQuery = useQuery({
@@ -167,6 +170,9 @@ const visualizationGraphQuery = useQuery({
       memoryPageSize,
       memoryOffset.value,
     ),
+  enabled: computed(
+    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") !== "graph_rag",
+  ),
 });
 
 const auditLogsQuery = useQuery({
@@ -178,16 +184,25 @@ const auditLogsQuery = useQuery({
 const graphHealthQuery = useQuery({
   queryKey: ["graph-rag-health", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphRagHealth(runtimeConfig.apiBaseUrl),
+  enabled: computed(
+    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+  ),
 });
 
 const graphNodesQuery = useQuery({
   queryKey: ["graph-rag-nodes", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphNodes(runtimeConfig.apiBaseUrl),
+  enabled: computed(
+    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+  ),
 });
 
 const graphEdgesQuery = useQuery({
   queryKey: ["graph-rag-edges", runtimeConfig.apiBaseUrl],
   queryFn: () => fetchGraphEdges(runtimeConfig.apiBaseUrl),
+  enabled: computed(
+    () => (pipelinesQuery.data.value?.active_profile_id ?? "vector_rag") === "graph_rag",
+  ),
 });
 
 const categoryLabels: Record<string, string> = {
@@ -376,6 +391,11 @@ async function switchPipeline(profileId: string): Promise<void> {
   await pipelinesQuery.refetch();
   await healthQuery.refetch();
   await runtimeConfigQuery.refetch();
+  if (profileId === "graph_rag") {
+    await refreshGraphViews();
+  } else {
+    refreshRagViews();
+  }
 }
 
 function refreshRagViews(): void {
