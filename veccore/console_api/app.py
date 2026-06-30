@@ -12,12 +12,14 @@ from .modules import (
     default_registry,
     module_registry_health_payload,
 )
+from .pipelines import create_pipelines_router, default_pipeline_configuration
 from .rag import create_rag_router
 from .runtime_config import create_runtime_config_router
 from .visualization import create_visualization_router
 
 app = FastAPI(title="UniRAG VecCore Console", version="0.1.0")
 app.include_router(create_modules_router())
+app.include_router(create_pipelines_router())
 app.include_router(create_rag_router())
 app.include_router(create_runtime_config_router())
 app.include_router(create_interface_router())
@@ -27,4 +29,6 @@ app.include_router(create_graph_rag_router())
 
 @app.get("/health", tags=["health"])
 async def health() -> dict[str, object]:
-    return module_registry_health_payload(default_registry, default_configuration)
+    payload = module_registry_health_payload(default_registry, default_configuration)
+    payload["active_pipeline"] = default_pipeline_configuration.active_profile_id
+    return payload

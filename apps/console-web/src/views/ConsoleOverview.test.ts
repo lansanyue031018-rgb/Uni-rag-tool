@@ -78,6 +78,156 @@ const modulesPayload = {
   active_modules: {},
 };
 
+let activePipelineProfile = "vector_rag";
+
+function pipelinesPayload() {
+  const vectorStages = [
+    {
+      stage_id: "ingest",
+      name: "Ingest",
+      order: 10,
+      description: "Text message ingest.",
+      selected_module_id: "raw_message_ingest",
+      modules: [
+        {
+          module_id: "raw_message_ingest",
+          name: "Raw Message Ingest",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.ingest_message",
+          description: "Writes raw messages.",
+          capabilities: ["text"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "visualization",
+      name: "Visualization",
+      order: 80,
+      description: "Chunk lineage.",
+      selected_module_id: "list_chunk_view",
+      modules: [
+        {
+          module_id: "list_chunk_view",
+          name: "Chunk Lineage View",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.visualize_lineage",
+          description: "Shows chunk lineage.",
+          capabilities: ["lineage"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+  ];
+  const graphStages = [
+    {
+      stage_id: "ingest",
+      name: "Ingest",
+      order: 10,
+      description: "Graph structured import.",
+      selected_module_id: "csv_graph_importer",
+      modules: [
+        {
+          module_id: "csv_graph_importer",
+          name: "CSV Graph Importer",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.graph_rag.import_csv",
+          description: "Imports CSV graph tables.",
+          capabilities: ["csv"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+        {
+          module_id: "raw_message_ingest",
+          name: "Raw Message Ingest",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.vector_rag.ingest_message",
+          description: "Vector RAG ingest.",
+          capabilities: ["text"],
+          compatible: false,
+          disabled_reason: "Only compatible with Vector RAG; current profile is Graph RAG.",
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "retrieval",
+      name: "Retrieval",
+      order: 60,
+      description: "Graph browser.",
+      selected_module_id: "graph_node_edge_browser",
+      modules: [
+        {
+          module_id: "graph_node_edge_browser",
+          name: "Graph Node/Edge Browser",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.graph_rag.browse_graph",
+          description: "Browses graph neighbors.",
+          capabilities: ["one_hop"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+    {
+      stage_id: "visualization",
+      name: "Visualization",
+      order: 80,
+      description: "Graph view.",
+      selected_module_id: "graph_knowledge_view",
+      modules: [
+        {
+          module_id: "graph_knowledge_view",
+          name: "Graph Knowledge View",
+          status: "experimental",
+          implementation_path: "veccore.pipelines.graph_rag.visualize_graph",
+          description: "Shows graph nodes and edges.",
+          capabilities: ["graph"],
+          compatible: true,
+          disabled_reason: null,
+          config_schema: {},
+        },
+      ],
+    },
+  ];
+  return {
+    ok: true,
+    active_profile_id: activePipelineProfile,
+    profiles: [
+      {
+        profile_id: "vector_rag",
+        name: "Vector RAG",
+        description: "Text chunks and vectors.",
+        active: activePipelineProfile === "vector_rag",
+        surfaces: {
+          ingest: { mode: "message_ingest" },
+          memory: { mode: "chunk_lineage" },
+        },
+        stages: vectorStages,
+      },
+      {
+        profile_id: "graph_rag",
+        name: "Graph RAG",
+        description: "Nodes and edges.",
+        active: activePipelineProfile === "graph_rag",
+        surfaces: {
+          ingest: { mode: "graph_structured_import" },
+          search: { mode: "graph_retrieval_placeholder" },
+          chunks: { mode: "node_edge_management" },
+          memory: { mode: "graph_knowledge_view" },
+        },
+        stages: graphStages,
+      },
+    ],
+  };
+}
+
 const runtimeConfigPayload = {
   ok: true,
   runtime_config_path: "C:/Users/test/AppData/Roaming/UniRAG Local Tool/config/runtime.env",
@@ -508,9 +658,29 @@ function jsonResponse(payload: unknown): Response {
 
 function stubConsoleFetch(): void {
   runtimeConfigPatchSpy.mockReset();
+  activePipelineProfile = "vector_rag";
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/pipelines/active") && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as { profile_id: string };
+        activePipelineProfile = body.profile_id;
+        const payload = pipelinesPayload();
+        return Promise.resolve(
+          jsonResponse({
+            ok: true,
+            active_profile_id: activePipelineProfile,
+            active_profile: payload.profiles.find(
+              (profile) => profile.profile_id === activePipelineProfile,
+            ),
+            persisted: true,
+            restart_required: false,
+          }),
+        );
+      }
+      if (url.endsWith("/api/pipelines")) {
+        return Promise.resolve(jsonResponse(pipelinesPayload()));
+      }
       if (url.endsWith("/api/runtime/config") && init?.method === "PATCH") {
         runtimeConfigPatchSpy(JSON.parse(String(init.body)));
         return Promise.resolve(
@@ -644,6 +814,7 @@ function mountOverview() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  activePipelineProfile = "vector_rag";
 });
 
 describe("ConsoleOverview", () => {
@@ -666,6 +837,8 @@ describe("ConsoleOverview", () => {
 
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
     expect(wrapper.text()).toContain("fixed_length_chunker");
+    expect(wrapper.text()).toContain("Active RAG flow: Vector RAG");
+    expect(wrapper.text()).toContain("raw_message_ingest");
 
     await wrapper.findAll("button.module-action")[1].trigger("click");
     await flushPromises();
@@ -719,6 +892,26 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("graph_knowledge_view");
     expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
 
+    await wrapper.get("button.nav-item:nth-of-type(1)").trigger("click");
+    await flushPromises();
+    await wrapper.get(".category-tabs button:nth-of-type(2)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Active RAG flow: Graph RAG");
+    expect(wrapper.text()).toContain("csv_graph_importer");
+    expect(wrapper.text()).toContain("incompatible: raw_message_ingest");
+
+    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Import graph nodes and edges CSV");
+
+    await wrapper.get("button.nav-item:nth-of-type(4)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Nodes - click to browse neighbors");
+
+    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Graph RAG Memory Map reads graph_nodes");
+
     await wrapper.get("button.nav-item:nth-of-type(8)").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Agent connectors");
@@ -732,15 +925,8 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("操作日志");
     expect(wrapper.text()).toContain("ingest -> document");
 
-    await wrapper.get("button.nav-item:nth-of-type(10)").trigger("click");
+    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Structured Graph Import");
-    expect(wrapper.text()).toContain("CSV TABLE IMPORT");
-    expect(wrapper.text()).toContain("nodes_csv");
-    expect(wrapper.text()).toContain("graph-rag.db");
-    expect(wrapper.text()).toContain("person_ada");
-    expect(wrapper.text()).toContain("person_ada -[builds]-> project_unirag");
-
     await wrapper
       .findAll(".graph-node-list button")
       .find((button) => button.text().includes("person_ada"))!
@@ -751,6 +937,8 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("One-hop graph view");
     expect(wrapper.text()).toContain("1 neighbors");
 
+    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
+    await flushPromises();
     await wrapper
       .findAll(".panel-actions .el-button")
       .find((button) => button.text().includes("Import CSV graph"))!
@@ -774,6 +962,7 @@ describe("ConsoleOverview", () => {
       .fn()
       .mockResolvedValueOnce(jsonResponse(healthPayload))
       .mockResolvedValueOnce(jsonResponse(modulesPayload))
+      .mockResolvedValueOnce(jsonResponse(pipelinesPayload()))
       .mockResolvedValueOnce(jsonResponse(runtimeConfigPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
       .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
