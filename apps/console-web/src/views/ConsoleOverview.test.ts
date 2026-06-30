@@ -901,7 +901,7 @@ describe("ConsoleOverview", () => {
     const wrapper = mountOverview();
     await flushPromises();
 
-    expect(wrapper.text()).toContain("CONNECTING");
+    expect(wrapper.text()).toContain("正在连接");
     expect(wrapper.text()).not.toContain("OpenAI Compatible Embedding");
   });
 
@@ -914,13 +914,13 @@ describe("ConsoleOverview", () => {
 
     expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
     expect(wrapper.text()).toContain("fixed_length_chunker");
-    expect(wrapper.text()).toContain("Active RAG flow: Vector RAG");
+    expect(wrapper.text()).toContain("当前 RAG 流程：Vector RAG");
     expect(wrapper.text()).toContain("raw_message_ingest");
 
     await wrapper.findAll("button.module-action")[3].trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("runtime config");
-    expect(wrapper.text()).toContain("Source file:");
+    expect(wrapper.text()).toContain("运行配置");
+    expect(wrapper.text()).toContain("来源文件");
     expect(wrapper.text()).toContain("VECCORE_CHUNK_SIZE");
     expect(wrapper.findAll(".config-field input")).toHaveLength(2);
     expect(wrapper.findAll(".config-field input").some((input) =>
@@ -936,12 +936,12 @@ describe("ConsoleOverview", () => {
         VECCORE_CHUNK_OVERLAP: "120",
       },
     });
-    expect(wrapper.text()).toContain("Config saved.");
+    expect(wrapper.text()).toContain("配置已保存");
 
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("RAG admin panel");
-    expect(wrapper.text()).toContain("Chunking preview");
+    expect(wrapper.text()).toContain("RAG 管理面板");
+    expect(wrapper.text()).toContain("分块预览");
 
     await wrapper.get("button.nav-item:nth-of-type(3)").trigger("click");
     await flushPromises();
@@ -954,18 +954,17 @@ describe("ConsoleOverview", () => {
 
     await wrapper.get("button.nav-item:nth-of-type(5)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Rebuild embedding index");
-    expect(wrapper.text()).toContain("1 / 1 embedded");
+    expect(wrapper.text()).toContain("重建嵌入索引");
+    expect(wrapper.text()).toContain("1 / 1 已嵌入");
 
     await wrapper.get("button.nav-item:nth-of-type(6)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Eval seed");
+    expect(wrapper.text()).toContain("评估样本");
 
     await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Memory Map");
-    expect(wrapper.text()).toContain("not a full knowledge graph");
-    expect(wrapper.text()).toContain("not a raw-md file browser");
+    expect(wrapper.text()).toContain("记忆图谱");
+    expect(wrapper.text()).toContain("这里不是 raw-md 文件浏览器");
     expect(wrapper.text()).toContain("graph_knowledge_view");
     expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
 
@@ -973,25 +972,25 @@ describe("ConsoleOverview", () => {
     await flushPromises();
     await wrapper.get(".category-tabs button:nth-of-type(2)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Active RAG flow: Graph RAG");
+    expect(wrapper.text()).toContain("当前 RAG 流程：Graph RAG");
     expect(wrapper.text()).toContain("csv_graph_importer");
-    expect(wrapper.text()).toContain("incompatible: raw_message_ingest");
+    expect(wrapper.text()).toContain("不兼容：raw_message_ingest");
 
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Import graph nodes and edges CSV");
+    expect(wrapper.text()).toContain("导入图节点和边（CSV）");
 
     await wrapper.get("button.nav-item:nth-of-type(4)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Nodes - click to browse neighbors");
+    expect(wrapper.text()).toContain("节点列表：点击查看邻居");
 
     await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Graph RAG Memory Map reads graph_nodes");
+    expect(wrapper.text()).toContain("Graph RAG 的记忆图谱从 graph-rag.db 读取 graph_nodes");
 
     await wrapper.get("button.nav-item:nth-of-type(8)").trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("Agent connectors");
+    expect(wrapper.text()).toContain("Agent 连接器");
     expect(wrapper.text()).toContain("Generic MCP Connector");
     expect(wrapper.text()).toContain("OpenClaw MCP Connector");
     expect(wrapper.text()).toContain("rag_search");
@@ -1010,18 +1009,18 @@ describe("ConsoleOverview", () => {
       .trigger("click");
     await flushPromises();
     await flushPromises();
-    expect(wrapper.text()).toContain("Node detail");
-    expect(wrapper.text()).toContain("One-hop graph view");
-    expect(wrapper.text()).toContain("1 neighbors");
+    expect(wrapper.text()).toContain("节点详情");
+    expect(wrapper.text()).toContain("一跳图视图");
+    expect(wrapper.text()).toContain("1 个邻居");
 
     await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
     await flushPromises();
     await wrapper
       .findAll(".panel-actions .el-button")
-      .find((button) => button.text().includes("Import CSV graph"))!
+      .find((button) => button.text().includes("导入 CSV 图数据"))!
       .trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("CSV imported nodes 2 inserted / 0 updated");
+    expect(wrapper.text()).toContain("CSV 已导入：节点新增 2 / 更新 0");
   });
 
   it("shows a retryable error when the backend is offline", async () => {
@@ -1030,7 +1029,7 @@ describe("ConsoleOverview", () => {
     const wrapper = mountOverview();
     await flushPromises();
 
-    expect(wrapper.text()).toContain("CONNECTION LOST");
+    expect(wrapper.text()).toContain("连接中断");
     expect(wrapper.text()).toContain("Console API");
   });
 
@@ -1056,6 +1055,6 @@ describe("ConsoleOverview", () => {
     await wrapper.get(".refresh-button").trigger("click");
     await flushPromises();
 
-    expect(wrapper.text()).toContain("CONNECTION LOST");
+    expect(wrapper.text()).toContain("连接中断");
   });
 });
