@@ -188,19 +188,19 @@ async function refreshEval(): Promise<void> {
 async function ingest(): Promise<void> {
   const text = ingestText.value.trim();
   if (!text) {
-    setError("Ingest text is required.");
+    setError("请输入要入库的文本。");
     return;
   }
   isWorking.value = true;
   try {
     const result = await ingestMessage(runtimeConfig.apiBaseUrl, text);
     if (!result.ok) {
-      throw new Error(result.message ?? "Ingest failed.");
+      throw new Error(result.message ?? "入库失败。");
     }
     setMessage(
       result.duplicate
-        ? "Duplicate content recorded without creating a new chunk."
-        : `Ingested ${result.ingested} chunk(s).`,
+        ? "重复内容已记录，但未创建新的 chunk。"
+        : `已入库 ${result.ingested} 个 chunk。`,
     );
     selectedChunkId.value = result.chunk_id ?? result.chunk_ids[0] ?? selectedChunkId.value;
     await refreshChunks();
@@ -214,7 +214,7 @@ async function ingest(): Promise<void> {
 async function search(): Promise<void> {
   const query = searchQuery.value.trim();
   if (!query) {
-    setError("Search query is required.");
+    setError("请输入检索问题。");
     return;
   }
   isWorking.value = true;
@@ -227,10 +227,10 @@ async function search(): Promise<void> {
       true,
     );
     if (!result.ok) {
-      throw new Error(result.message ?? "Search failed.");
+      throw new Error(result.message ?? "检索失败。");
     }
     lastSearch.value = result;
-    setMessage(`Search completed with ${result.mode}.`);
+    setMessage(`检索完成，模式：${result.mode}。`);
     await retrievalLogsQuery.refetch();
   } catch (error) {
     setError(error);
@@ -242,11 +242,11 @@ async function search(): Promise<void> {
 async function seedEval(): Promise<void> {
   const query = searchQuery.value.trim();
   if (!query) {
-    setError("Search query is required before seeding eval.");
+    setError("创建评估样本前需要先输入检索问题。");
     return;
   }
   if (!selectedChunkId.value) {
-    setError("Select the expected chunk before seeding eval.");
+    setError("创建评估样本前需要先选择期望命中的 chunk。");
     return;
   }
   isWorking.value = true;
@@ -258,10 +258,10 @@ async function seedEval(): Promise<void> {
       [selectedRetriever.value],
     );
     if (!result.ok || !result.eval_query) {
-      throw new Error(result.message ?? "Eval seed failed.");
+      throw new Error(result.message ?? "创建评估样本失败。");
     }
     selectedEvalQueryId.value = result.eval_query.eval_query_id;
-    setMessage("Eval seed created.");
+    setMessage("评估样本已创建。");
     await refreshEval();
   } catch (error) {
     setError(error);
@@ -272,7 +272,7 @@ async function seedEval(): Promise<void> {
 
 async function runSelectedEval(): Promise<void> {
   if (!selectedEvalQueryId.value) {
-    setError("Select or create an eval query first.");
+    setError("请先选择或创建一个评估问题。");
     return;
   }
   isWorking.value = true;
@@ -284,11 +284,11 @@ async function runSelectedEval(): Promise<void> {
       topK.value,
     );
     if (!result.ok || !result.run) {
-      throw new Error(result.message ?? "Eval run failed.");
+      throw new Error(result.message ?? "评估运行失败。");
     }
     lastEval.value = result;
     setMessage(
-      `Eval completed: Recall@K ${result.run.recall_at_k.toFixed(2)}, MRR ${result.run.mrr.toFixed(2)}.`,
+      `评估完成：Recall@K ${result.run.recall_at_k.toFixed(2)}，MRR ${result.run.mrr.toFixed(2)}。`,
     );
     await refreshEval();
     await retrievalLogsQuery.refetch();
@@ -314,7 +314,7 @@ function moduleString(
 
 async function saveChunk(): Promise<void> {
   if (!selectedChunkId.value) {
-    setError("Select a chunk first.");
+    setError("请先选择一个 chunk。");
     return;
   }
   isWorking.value = true;
@@ -325,9 +325,9 @@ async function saveChunk(): Promise<void> {
       editContent.value,
     );
     if (!result.ok) {
-      throw new Error(result.message ?? "Update failed.");
+      throw new Error(result.message ?? "更新失败。");
     }
-    setMessage("Chunk updated; embedding is now stale.");
+    setMessage("Chunk 已更新；当前 embedding 已标记为过期。");
     await refreshChunks();
   } catch (error) {
     setError(error);
@@ -338,16 +338,16 @@ async function saveChunk(): Promise<void> {
 
 async function reembedSelectedChunk(): Promise<void> {
   if (!selectedChunkId.value) {
-    setError("Select a chunk first.");
+    setError("请先选择一个 chunk。");
     return;
   }
   isWorking.value = true;
   try {
     const result = await reembedChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value);
     if (!result.ok) {
-      throw new Error(result.message ?? "Re-embedding failed.");
+      throw new Error(result.message ?? "重新嵌入失败。");
     }
-    setMessage("Chunk re-embedded.");
+    setMessage("Chunk 已重新嵌入。");
     await refreshChunks();
   } catch (error) {
     setError(error);
@@ -364,13 +364,13 @@ async function startReindex(): Promise<void> {
       reindexScope.value,
     );
     if (!result.ok && result.job?.status !== "partial_failed") {
-      throw new Error(result.message ?? result.job?.error_message ?? "Reindex failed.");
+      throw new Error(result.message ?? result.job?.error_message ?? "重建索引失败。");
     }
     const job = result.job;
     setMessage(
       job
-        ? `Reindex ${job.status}: ${job.succeeded_chunks}/${job.total_chunks} chunks embedded.`
-        : "Reindex completed.",
+        ? `重建索引 ${job.status}：${job.succeeded_chunks}/${job.total_chunks} 个 chunk 已嵌入。`
+        : "重建索引已完成。",
     );
     await refreshChunks();
     await refreshReindexJobs();
@@ -383,16 +383,16 @@ async function startReindex(): Promise<void> {
 
 async function deleteSelectedChunk(): Promise<void> {
   if (!selectedChunkId.value) {
-    setError("Select a chunk first.");
+    setError("请先选择一个 chunk。");
     return;
   }
   isWorking.value = true;
   try {
     const result = await deleteChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value);
     if (!result.ok) {
-      throw new Error(result.message ?? "Delete failed.");
+      throw new Error(result.message ?? "删除失败。");
     }
-    setMessage("Chunk soft-deleted.");
+    setMessage("Chunk 已软删除。");
     await refreshAdminState();
   } catch (error) {
     setError(error);
@@ -403,16 +403,16 @@ async function deleteSelectedChunk(): Promise<void> {
 
 async function restoreSelectedChunk(): Promise<void> {
   if (!selectedChunkId.value) {
-    setError("Select a chunk first.");
+    setError("请先选择一个 chunk。");
     return;
   }
   isWorking.value = true;
   try {
     const result = await restoreChunk(runtimeConfig.apiBaseUrl, selectedChunkId.value);
     if (!result.ok) {
-      throw new Error(result.message ?? "Restore failed.");
+      throw new Error(result.message ?? "恢复失败。");
     }
-    setMessage("Chunk restored; re-embedding is required before semantic retrieval.");
+    setMessage("Chunk 已恢复；语义检索前需要重新嵌入。");
     await refreshAdminState();
   } catch (error) {
     setError(error);
@@ -423,11 +423,11 @@ async function restoreSelectedChunk(): Promise<void> {
 
 async function hardDeleteSelectedChunk(): Promise<void> {
   if (!selectedChunkId.value) {
-    setError("Select a chunk first.");
+    setError("请先选择一个 chunk。");
     return;
   }
   const confirmed = window.confirm(
-    `Permanently delete chunk ${selectedChunkId.value}? This removes the chunk and its embeddings and cannot be undone.`,
+    `确定彻底删除 chunk ${selectedChunkId.value} 吗？这会删除 chunk 及其 embeddings，且不可撤销。`,
   );
   if (!confirmed) {
     return;
@@ -439,11 +439,11 @@ async function hardDeleteSelectedChunk(): Promise<void> {
       selectedChunkId.value,
     );
     if (!result.ok) {
-      throw new Error(result.message ?? "Permanent delete failed.");
+      throw new Error(result.message ?? "彻底删除失败。");
     }
     selectedChunkId.value = "";
     editContent.value = "";
-    setMessage("Chunk permanently deleted.");
+    setMessage("Chunk 已彻底删除。");
     await refreshAdminState();
   } catch (error) {
     setError(error);
@@ -457,55 +457,55 @@ async function hardDeleteSelectedChunk(): Promise<void> {
   <section class="rag-admin-section">
     <div class="section-heading">
       <div>
-        <span class="eyebrow">RAG DEBUG LOOP</span>
-        <h2>RAG admin panel</h2>
+        <span class="eyebrow">RAG 调试闭环（Debug Loop）</span>
+        <h2>RAG 管理面板（Admin Panel）</h2>
       </div>
       <span class="module-summary">
-        {{ chunksQuery.data.value?.count ?? 0 }} {{ chunksQuery.data.value?.status ?? chunkStatusFilter }} chunks
+        {{ chunksQuery.data.value?.count ?? 0 }} 个 {{ chunksQuery.data.value?.status ?? chunkStatusFilter }} chunk
       </span>
     </div>
 
     <div class="rag-status-row">
       <article class="rag-status-card">
-        <span>Pipeline</span>
-        <strong>{{ ragHealthQuery.data.value?.status ?? "loading" }}</strong>
+        <span>流程（Pipeline）</span>
+        <strong>{{ ragHealthQuery.data.value?.status ?? "加载中" }}</strong>
         <code>{{ ragHealthQuery.data.value?.pipeline?.reranker_id ?? "passthrough_reranker" }}</code>
       </article>
       <article class="rag-status-card">
-        <span>Vector store</span>
+        <span>向量存储（Vector store）</span>
         <strong>{{ ragHealthQuery.data.value?.vector_store?.vector_store_id ?? "sqlite_blob_vectorstore" }}</strong>
-        <code>{{ ragHealthQuery.data.value?.vector_store?.db_path ?? "not loaded" }}</code>
+        <code>{{ ragHealthQuery.data.value?.vector_store?.db_path ?? "未加载" }}</code>
       </article>
       <article class="rag-status-card">
-        <span>Embedding</span>
-        <strong>{{ ragHealthQuery.data.value?.embedding?.ok === true ? "ready" : "fallback" }}</strong>
-        <code>{{ String(ragHealthQuery.data.value?.embedding?.model ?? ragHealthQuery.data.value?.embedding?.reason ?? "unconfigured") }}</code>
+        <span>嵌入（Embedding）</span>
+        <strong>{{ ragHealthQuery.data.value?.embedding?.ok === true ? "就绪" : "回退" }}</strong>
+        <code>{{ String(ragHealthQuery.data.value?.embedding?.model ?? ragHealthQuery.data.value?.embedding?.reason ?? "未配置") }}</code>
       </article>
       <article class="rag-status-card">
-        <span>Runtime modules</span>
+        <span>运行模块（Runtime modules）</span>
         <strong>{{ moduleString(runtimeModules.embedding, "id", "openai_compatible_embedding") }}</strong>
         <code>{{ moduleString(runtimeModules.retrieval, "active", "semantic_search") }}</code>
       </article>
       <article class="rag-status-card">
-        <span>Chunking</span>
+        <span>分块（Chunking）</span>
         <strong>{{ moduleString(runtimeModules.chunking, "id", "fixed_length_chunker") }}</strong>
         <code>
-          size {{ runtimeModules.chunking?.chunk_size ?? "1200" }} /
-          overlap {{ runtimeModules.chunking?.overlap ?? "120" }}
+          长度 {{ runtimeModules.chunking?.chunk_size ?? "1200" }} /
+          重叠 {{ runtimeModules.chunking?.overlap ?? "120" }}
         </code>
       </article>
       <article class="rag-status-card">
-        <span>Dimension check</span>
-        <strong>{{ embeddingIndex?.status ?? "uninitialized" }}</strong>
+        <span>维度检查（Dimension check）</span>
+        <strong>{{ embeddingIndex?.status ?? "未初始化" }}</strong>
         <code>
-          {{ embeddingIndex?.requires_reembedding ? "re-embedding required" : `dims ${embeddingIndex?.current_model_dimensions?.join(",") || "pending"}` }}
+          {{ embeddingIndex?.requires_reembedding ? "需要重新嵌入" : `维度 ${embeddingIndex?.current_model_dimensions?.join(",") || "等待中"}` }}
         </code>
       </article>
       <article class="rag-status-card">
-        <span>Reindex queue</span>
-        <strong>{{ ragHealthQuery.data.value?.pending_reembedding_count ?? 0 }} pending</strong>
+        <span>重建队列（Reindex queue）</span>
+        <strong>{{ ragHealthQuery.data.value?.pending_reembedding_count ?? 0 }} 个待处理</strong>
         <code>
-          latest: {{ ragHealthQuery.data.value?.latest_reindex_job?.status ?? "none" }}
+          最近任务：{{ ragHealthQuery.data.value?.latest_reindex_job?.status ?? "无" }}
         </code>
       </article>
     </div>
@@ -515,17 +515,17 @@ async function hardDeleteSelectedChunk(): Promise<void> {
 
     <div class="rag-admin-grid">
       <article v-if="isSection('ingest')" class="rag-tool-card">
-        <h3>Ingest text</h3>
-        <textarea v-model="ingestText" rows="6" aria-label="Ingest text" />
+        <h3>文本入库（Ingest text）</h3>
+        <textarea v-model="ingestText" rows="6" aria-label="文本入库内容" />
         <button type="button" :disabled="isWorking" @click="ingest">
-          Ingest into RAG
+          写入 RAG
         </button>
         <div v-if="chunksQuery.data.value?.chunks?.length" class="search-result-box">
-          <strong>Chunking preview</strong>
+          <strong>分块预览（Chunking preview）</strong>
           <span>
             {{ moduleString(runtimeModules.chunking, "id", "fixed_length_chunker") }}
-            / size {{ runtimeModules.chunking?.chunk_size ?? "1200" }}
-            / overlap {{ runtimeModules.chunking?.overlap ?? "120" }}
+            / 长度 {{ runtimeModules.chunking?.chunk_size ?? "1200" }}
+            / 重叠 {{ runtimeModules.chunking?.overlap ?? "120" }}
           </span>
           <ol>
             <li
@@ -537,8 +537,8 @@ async function hardDeleteSelectedChunk(): Promise<void> {
               </button>
               <small>
                 {{ chunk.chunker_id ?? "fixed_length_chunker" }}
-                / chars {{ chunk.char_count }}
-                / range {{ chunk.start_char ?? 0 }}-{{ chunk.end_char ?? chunk.char_count }}
+                / 字符 {{ chunk.char_count }}
+                / 范围 {{ chunk.start_char ?? 0 }}-{{ chunk.end_char ?? chunk.char_count }}
               </small>
             </li>
           </ol>
@@ -546,14 +546,14 @@ async function hardDeleteSelectedChunk(): Promise<void> {
       </article>
 
       <article v-if="isSection('search')" class="rag-tool-card">
-        <h3>Search test</h3>
-        <input v-model="searchQuery" aria-label="Search query" />
+        <h3>检索测试（Search test）</h3>
+        <input v-model="searchQuery" aria-label="检索问题" />
         <label>
-          Retriever
-          <select v-model="selectedRetriever" aria-label="Retriever strategy">
-            <option value="hybrid_search">Hybrid search</option>
-            <option value="semantic_search">Semantic search</option>
-            <option value="fallback_keyword_only">Keyword fallback only</option>
+          召回策略（Retriever）
+          <select v-model="selectedRetriever" aria-label="召回策略">
+            <option value="hybrid_search">混合检索（Hybrid search）</option>
+            <option value="semantic_search">语义检索（Semantic search）</option>
+            <option value="fallback_keyword_only">仅关键词回退（Keyword fallback only）</option>
           </select>
         </label>
         <label>
@@ -561,24 +561,24 @@ async function hardDeleteSelectedChunk(): Promise<void> {
           <input v-model.number="topK" type="number" min="1" max="20" />
         </label>
         <button type="button" :disabled="isWorking" @click="search">
-          Run retrieval
+          执行检索
         </button>
         <div v-if="lastSearch" class="search-result-box">
           <strong>{{ lastSearch.retriever_id }} / {{ lastSearch.mode }}</strong>
-          <span>reranker: {{ lastSearch.reranker.id }}</span>
-          <span v-if="lastSearch.fallback_reason">fallback: {{ lastSearch.fallback_reason }}</span>
+          <span>重排器（reranker）：{{ lastSearch.reranker.id }}</span>
+          <span v-if="lastSearch.fallback_reason">回退原因（fallback）：{{ lastSearch.fallback_reason }}</span>
           <ol>
             <li v-for="result in lastSearch.results" :key="result.chunk_id">
               <button type="button" @click="selectChunk(result.chunk_id)">
                 {{ result.content }}
               </button>
               <small>
-                score {{ result.score.toFixed(3) }}
+                得分（score）{{ result.score.toFixed(3) }}
                 <template v-if="result.semantic_score !== undefined">
-                  / semantic {{ result.semantic_score.toFixed(3) }}
+                  / 语义 {{ result.semantic_score.toFixed(3) }}
                 </template>
                 <template v-if="result.keyword_score !== undefined">
-                  / keyword {{ result.keyword_score.toFixed(3) }}
+                  / 关键词 {{ result.keyword_score.toFixed(3) }}
                 </template>
               </small>
             </li>
@@ -587,14 +587,14 @@ async function hardDeleteSelectedChunk(): Promise<void> {
       </article>
 
       <article v-if="isSection('eval')" class="rag-tool-card">
-        <h3>Eval seed</h3>
+        <h3>评估样本（Eval seed）</h3>
         <p class="chunk-meta">
-          Seed uses the current search query and selected chunk as expected result.
+          样本会使用当前检索问题，并把选中的 chunk 作为期望命中结果。
         </p>
         <label>
-          Eval query
-          <select v-model="selectedEvalQueryId" aria-label="Eval query">
-            <option value="">Select eval query</option>
+          评估问题（Eval query）
+          <select v-model="selectedEvalQueryId" aria-label="评估问题">
+            <option value="">选择评估问题</option>
             <option
               v-for="query in evalQueriesQuery.data.value?.queries ?? []"
               :key="query.eval_query_id"
@@ -605,13 +605,13 @@ async function hardDeleteSelectedChunk(): Promise<void> {
           </select>
         </label>
         <button type="button" :disabled="isWorking || !selectedChunkId" @click="seedEval">
-          Seed from selected chunk
+          用选中 chunk 创建样本
         </button>
         <button type="button" :disabled="isWorking || !selectedEvalQueryId" @click="runSelectedEval">
-          Run Recall@K
+          运行 Recall@K
         </button>
         <button type="button" :disabled="evalRunsQuery.isFetching.value" @click="refreshEval">
-          Refresh eval
+          刷新评估
         </button>
         <div v-if="lastEval?.run" class="search-result-box">
           <strong>{{ lastEval.run.retriever }}</strong>
@@ -633,20 +633,20 @@ async function hardDeleteSelectedChunk(): Promise<void> {
       </article>
 
       <article v-if="isSection('reindex')" class="rag-tool-card">
-        <h3>Rebuild embedding index</h3>
+        <h3>重建嵌入索引（Rebuild embedding index）</h3>
         <label>
-          Scope
-          <select v-model="reindexScope" aria-label="Reindex scope">
-            <option value="stale">Stale chunks only</option>
-            <option value="model_mismatch">Model mismatch</option>
-            <option value="all">All active chunks</option>
+          范围（Scope）
+          <select v-model="reindexScope" aria-label="重建索引范围">
+            <option value="stale">仅过期 chunk</option>
+            <option value="model_mismatch">模型不匹配</option>
+            <option value="all">全部 active chunk</option>
           </select>
         </label>
         <button type="button" :disabled="isWorking" @click="startReindex">
-          Start rebuild
+          开始重建
         </button>
         <button type="button" :disabled="reindexJobsQuery.isFetching.value" @click="refreshReindexJobs">
-          Refresh jobs
+          刷新任务
         </button>
         <div class="chunk-list">
           <button
@@ -655,18 +655,18 @@ async function hardDeleteSelectedChunk(): Promise<void> {
             type="button"
           >
             <span>{{ job.scope }} / {{ job.status }}</span>
-            <strong>{{ job.succeeded_chunks }} / {{ job.total_chunks }} embedded</strong>
+            <strong>{{ job.succeeded_chunks }} / {{ job.total_chunks }} 已嵌入</strong>
             <small>
-              failed {{ job.failed_chunks }} 路 {{ job.target_model_id ?? "unconfigured" }}
+              失败 {{ job.failed_chunks }} / {{ job.target_model_id ?? "未配置" }}
             </small>
           </button>
         </div>
       </article>
 
       <article v-if="isSection('search')" class="rag-tool-card retrieval-log-card">
-        <h3>Retrieval logs</h3>
+        <h3>检索日志（Retrieval logs）</h3>
         <button type="button" :disabled="retrievalLogsQuery.isFetching.value" @click="refreshRetrievalLogs">
-          Refresh logs
+          刷新日志
         </button>
         <div class="chunk-list">
           <button
@@ -676,42 +676,42 @@ async function hardDeleteSelectedChunk(): Promise<void> {
           >
             <span>{{ log.caller }} / {{ log.mode }}</span>
             <strong>{{ log.query }}</strong>
-            <small>{{ log.reranker_id }} 路 top {{ log.top_k }}</small>
+            <small>{{ log.reranker_id }} / top {{ log.top_k }}</small>
           </button>
         </div>
       </article>
 
       <article v-if="isSection('chunks')" class="rag-tool-card chunk-list-card">
-        <h3>Chunks</h3>
+        <h3>Chunk 管理（Chunks）</h3>
         <div class="chunk-filter-row">
           <label>
-            Status
-            <select v-model="chunkStatusFilter" aria-label="Chunk status filter">
-              <option value="all">All chunks</option>
-              <option value="active">Active chunks</option>
-              <option value="embedded">Embedded</option>
-              <option value="needs_embedding">Needs embedding</option>
-              <option value="stale">Stale embeddings</option>
-              <option value="deleted">Soft-deleted</option>
+            状态（Status）
+            <select v-model="chunkStatusFilter" aria-label="Chunk 状态筛选">
+              <option value="all">全部 chunk</option>
+              <option value="active">Active chunk</option>
+              <option value="embedded">已嵌入（Embedded）</option>
+              <option value="needs_embedding">需要嵌入（Needs embedding）</option>
+              <option value="stale">过期嵌入（Stale embeddings）</option>
+              <option value="deleted">已软删除（Soft-deleted）</option>
             </select>
           </label>
           <button type="button" :disabled="chunksQuery.isFetching.value" @click="refreshChunks">
-            Refresh chunks
+            刷新 chunk
           </button>
         </div>
         <div class="chunk-filter-row">
           <button type="button" :disabled="chunkPage <= 1" @click="previousChunkPage">
-            Previous page
+            上一页
           </button>
           <span>
-            Page {{ chunkPage }} / offset {{ chunksQuery.data.value?.offset ?? (chunkPage - 1) * chunkPageSize }}
+            第 {{ chunkPage }} 页 / 偏移 {{ chunksQuery.data.value?.offset ?? (chunkPage - 1) * chunkPageSize }}
           </span>
           <button
             type="button"
             :disabled="!chunksQuery.data.value?.has_more"
             @click="nextChunkPage"
           >
-            Next page
+            下一页
           </button>
         </div>
         <div class="chunk-list">
@@ -726,38 +726,38 @@ async function hardDeleteSelectedChunk(): Promise<void> {
             <strong>{{ chunk.content_preview }}</strong>
             <small>
               {{ chunk.chunker_id ?? "fixed_length_chunker" }} /
-              embedded {{ chunk.embedded_count }} / stale {{ chunk.stale_count }}
+              已嵌入 {{ chunk.embedded_count }} / 过期 {{ chunk.stale_count }}
             </small>
           </button>
         </div>
       </article>
 
       <article v-if="isSection('chunks')" class="rag-tool-card chunk-editor-card">
-        <h3>Chunk detail</h3>
-        <p v-if="!selectedChunkId" class="empty-state">Select a chunk to edit.</p>
+        <h3>Chunk 详情（Chunk detail）</h3>
+        <p v-if="!selectedChunkId" class="empty-state">请选择一个 chunk 进行编辑。</p>
         <template v-else>
           <code>{{ selectedChunkId }}</code>
           <p class="chunk-meta">
-            status: {{ selectedChunk?.status ?? "loading" }}
-            / chunker: {{ selectedChunk?.chunker_id ?? "fixed_length_chunker" }}
-            / range {{ selectedChunk?.start_char ?? 0 }}-{{ selectedChunk?.end_char ?? selectedChunk?.char_count ?? 0 }}
+            状态：{{ selectedChunk?.status ?? "加载中" }}
+            / 分块器：{{ selectedChunk?.chunker_id ?? "fixed_length_chunker" }}
+            / 范围 {{ selectedChunk?.start_char ?? 0 }}-{{ selectedChunk?.end_char ?? selectedChunk?.char_count ?? 0 }}
           </p>
-          <textarea v-model="editContent" rows="10" aria-label="Chunk content" />
+          <textarea v-model="editContent" rows="10" aria-label="Chunk 内容" />
           <div class="chunk-actions">
             <button type="button" :disabled="isWorking || isSelectedDeleted" @click="saveChunk">
-              Save edit
+              保存编辑
             </button>
             <button type="button" :disabled="isWorking || isSelectedDeleted" @click="reembedSelectedChunk">
-              Re-embed
+              重新嵌入
             </button>
             <button type="button" class="danger" :disabled="isWorking || isSelectedDeleted" @click="deleteSelectedChunk">
-              Soft delete
+              软删除
             </button>
             <button type="button" :disabled="isWorking || !isSelectedDeleted" @click="restoreSelectedChunk">
-              Restore
+              恢复
             </button>
             <button type="button" class="danger" :disabled="isWorking" @click="hardDeleteSelectedChunk">
-              Delete permanently
+              彻底删除
             </button>
           </div>
           <ul class="embedding-list">

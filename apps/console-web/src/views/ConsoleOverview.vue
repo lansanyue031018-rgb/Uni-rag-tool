@@ -107,15 +107,15 @@ const ragSection = computed(() =>
 );
 
 const sections: Array<{ id: SectionId; label: string; hint: string }> = [
-  { id: "overview", label: "System Overview", hint: "profiles and modules" },
-  { id: "ingest", label: "Ingest", hint: "profile-aware input" },
-  { id: "search", label: "Search Test", hint: "retrieval surface" },
-  { id: "chunks", label: "Manage", hint: "chunks or nodes" },
-  { id: "reindex", label: "Reindex", hint: "embedding jobs" },
-  { id: "eval", label: "Eval", hint: "quality loop" },
-  { id: "memory", label: "Memory Map", hint: "lineage or graph" },
-  { id: "interface", label: "Interface / MCP", hint: "agent boundary" },
-  { id: "audit", label: "Audit Log", hint: "admin audit" },
+  { id: "overview", label: "系统总览", hint: "流程与模块" },
+  { id: "ingest", label: "入库", hint: "按流程切换输入" },
+  { id: "search", label: "检索测试", hint: "召回入口" },
+  { id: "chunks", label: "管理", hint: "Chunk 或节点" },
+  { id: "reindex", label: "重建索引", hint: "嵌入任务" },
+  { id: "eval", label: "评估", hint: "质量闭环" },
+  { id: "memory", label: "记忆图谱（Memory Map）", hint: "血缘或图结构" },
+  { id: "interface", label: "接口 / MCP", hint: "Agent 边界" },
+  { id: "audit", label: "审计日志", hint: "管理操作记录" },
 ]
 
 const healthQuery = useQuery({
@@ -254,7 +254,7 @@ const isConnecting = computed(
 );
 
 const endpointLabel = computed(
-  () => runtimeConfig.apiBaseUrl || "Vite 同源代理",
+  () => runtimeConfig.apiBaseUrl || "Vite 同源代理（same-origin proxy）",
 );
 
 const activePipeline = computed<PipelineProfile | undefined>(() =>
@@ -359,8 +359,8 @@ const selectedConfigFields = computed<RuntimeConfigField[]>(() => {
 
 const selectedConfigTitle = computed(() =>
   selectedConfigModule.value
-    ? `${selectedConfigModule.value.name} runtime config`
-    : "Runtime config",
+    ? `${selectedConfigModule.value.name} 运行配置（runtime config）`
+    : "运行配置（runtime config）",
 );
 
 function categoryLabel(category: string): string {
@@ -437,7 +437,7 @@ async function saveModuleConfig(): Promise<void> {
   await updateRuntimeConfig(runtimeConfig.apiBaseUrl, values);
   await runtimeConfigQuery.refetch();
   configSaveMessage.value =
-    "Config saved. Restart the desktop backend to apply changes.";
+    "配置已保存。请重启桌面后端以应用变更。";
 }
 
 function retryAll(): void {
@@ -490,7 +490,7 @@ function nextMemoryPage(): void {
 function fillGraphCsvExample(): void {
   graphNodesCsvDraft.value = sampleNodesCsv;
   graphEdgesCsvDraft.value = sampleEdgesCsv;
-  graphCsvImportMessage.value = "Sample CSV loaded.";
+  graphCsvImportMessage.value = "示例 CSV 已填入。";
   graphCsvImportErrors.value = [];
 }
 
@@ -513,12 +513,12 @@ async function submitCsvGraphImport(): Promise<void> {
   });
   graphCsvImportErrors.value = result.errors ?? [];
   if (!result.ok) {
-    graphCsvImportMessage.value = `CSV import failed. No graph rows were written. ${graphCsvImportErrors.value.length} error(s).`;
+    graphCsvImportMessage.value = `CSV 导入失败，没有写入图数据。错误数：${graphCsvImportErrors.value.length}`;
     return;
   }
   graphCsvImportMessage.value =
-    `CSV imported nodes ${result.report?.nodes.inserted ?? 0} inserted / ${result.report?.nodes.updated ?? 0} updated, ` +
-    `edges ${result.report?.edges.inserted ?? 0} inserted / ${result.report?.edges.updated ?? 0} updated.`;
+    `CSV 已导入：节点新增 ${result.report?.nodes.inserted ?? 0} / 更新 ${result.report?.nodes.updated ?? 0}，` +
+    `边新增 ${result.report?.edges.inserted ?? 0} / 更新 ${result.report?.edges.updated ?? 0}。`;
   await refreshGraphViews();
 }
 
@@ -535,7 +535,7 @@ async function selectGraphNode(nodeId: string): Promise<void> {
     selectedGraphNode.value = null;
     selectedGraphNeighbors.value = null;
     graphBrowseMessage.value =
-      error instanceof Error ? error.message : "Failed to load graph node.";
+      error instanceof Error ? error.message : "加载图节点失败。";
   }
 }
 
@@ -544,11 +544,11 @@ async function submitStructuredGraphImport(): Promise<void> {
   try {
     const payload = JSON.parse(graphImportDraft.value) as StructuredGraphImportPayload;
     const result = await importStructuredGraph(runtimeConfig.apiBaseUrl, payload);
-    graphImportMessage.value = `Imported ${result.job?.node_count ?? 0} nodes and ${result.job?.edge_count ?? 0} edges.`;
+    graphImportMessage.value = `已导入 ${result.job?.node_count ?? 0} 个节点和 ${result.job?.edge_count ?? 0} 条边。`;
     await refreshGraphViews();
   } catch (error) {
     graphImportMessage.value =
-      error instanceof Error ? error.message : "Graph import failed.";
+      error instanceof Error ? error.message : "图数据导入失败。";
   }
 }
 </script>
@@ -560,7 +560,7 @@ async function submitStructuredGraphImport(): Promise<void> {
         <div class="brand-mark">U</div>
         <div>
           <strong>UniRAG</strong>
-          <span>Local Tool</span>
+          <span>本地工具（Local Tool）</span>
         </div>
       </div>
 
@@ -581,9 +581,9 @@ async function submitStructuredGraphImport(): Promise<void> {
 
       <div class="sidebar-footer">
         <span class="eyebrow">运行环境</span>
-        <strong>{{ runtimeConfig.runtime === "electron" ? "Desktop" : "Browser" }}</strong>
+        <strong>{{ runtimeConfig.runtime === "electron" ? "桌面端（Desktop）" : "浏览器（Browser）" }}</strong>
         <span v-if="runtimeConfig.runtime === 'electron'">
-          backend: {{ runtimeConfig.backendMode }}
+          后端（backend）：{{ runtimeConfig.backendMode }}
         </span>
         <code>{{ endpointLabel }}</code>
       </div>
@@ -592,7 +592,7 @@ async function submitStructuredGraphImport(): Promise<void> {
     <main class="workspace">
       <header class="topbar">
         <div>
-          <span class="eyebrow">UNIRAG LOCAL CONSOLE</span>
+          <span class="eyebrow">UNIRAG 本地控制台（Local Console）</span>
           <h1>{{ sections.find((section) => section.id === activeSection)?.label }}</h1>
           <p>本地 RAG 工具控制台：入库、召回、分块、重建、评估、可视化、MCP 边界和审计日志。</p>
         </div>
@@ -608,7 +608,7 @@ async function submitStructuredGraphImport(): Promise<void> {
       <section v-if="isOffline" class="offline-panel" aria-live="polite">
         <div class="offline-icon">!</div>
         <div>
-          <span class="eyebrow">CONNECTION LOST</span>
+          <span class="eyebrow">连接中断（Connection Lost）</span>
           <h2>Console API 无法连接</h2>
           <p>请确认 FastAPI 服务已启动。当前目标：<code>{{ endpointLabel }}</code></p>
         </div>
@@ -618,7 +618,7 @@ async function submitStructuredGraphImport(): Promise<void> {
       <section v-else-if="isConnecting" class="offline-panel connecting-panel" aria-live="polite">
         <div class="offline-icon">...</div>
         <div>
-          <span class="eyebrow">CONNECTING</span>
+          <span class="eyebrow">正在连接（Connecting）</span>
           <h2>正在连接 Console API</h2>
           <p>正在读取健康状态、模块注册表和接口边界。当前目标：<code>{{ endpointLabel }}</code></p>
         </div>
@@ -663,19 +663,19 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'overview'" class="module-section">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">PIPELINE PROFILE</span>
-              <h2>Active RAG flow: {{ activePipeline?.name ?? activePipelineId }}</h2>
+              <span class="eyebrow">流程配置（Pipeline Profile）</span>
+              <h2>当前 RAG 流程：{{ activePipeline?.name ?? activePipelineId }}</h2>
               <p>
-                Backend-defined profile, stage modules, and compatibility rules.
-                Switching profile changes ingest, manage, search, eval, and Memory Map surfaces.
+                后端定义流程（profile）、阶段模块（stage modules）和兼容规则。
+                切换流程会同步改变入库、管理、检索、评估和记忆图谱（Memory Map）。
               </p>
             </div>
             <span class="module-summary">
-              {{ activePipeline?.stages.length ?? 0 }} stages
+              {{ activePipeline?.stages.length ?? 0 }} 个阶段（stages）
             </span>
           </div>
 
-          <div class="category-tabs" role="tablist" aria-label="pipeline profiles">
+          <div class="category-tabs" role="tablist" aria-label="流程配置（pipeline profiles）">
             <button
               v-for="profile in pipelinesQuery.data.value?.profiles ?? []"
               :key="profile.profile_id"
@@ -696,7 +696,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               <span class="module-category">{{ stage.stage_id }}</span>
               <h3>{{ stage.name }}</h3>
               <code>{{ stage.selected_module_id }}</code>
-              <p>{{ stage.description || "Stage modules are selected by the active pipeline profile." }}</p>
+              <p>{{ stage.description || "阶段模块由当前流程配置选择。" }}</p>
               <div class="capability-list">
                 <span
                   v-for="module in stage.modules"
@@ -704,7 +704,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                   :class="{ disabled: !module.compatible }"
                   :title="module.disabled_reason ?? module.implementation_path"
                 >
-                  {{ module.compatible ? "" : "incompatible: " }}{{ module.module_id }}
+                  {{ module.compatible ? "" : "不兼容：" }}{{ module.module_id }}
                 </span>
               </div>
             </article>
@@ -714,7 +714,7 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'overview'" class="module-section">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">MODULE REGISTRY</span>
+              <span class="eyebrow">模块目录（Module Registry）</span>
               <h2>模块目录</h2>
             </div>
             <span class="module-summary">
@@ -722,7 +722,7 @@ async function submitStructuredGraphImport(): Promise<void> {
             </span>
           </div>
 
-          <div class="category-tabs" role="tablist" aria-label="模块分类">
+          <div class="category-tabs" role="tablist" aria-label="模块分类（module categories）">
             <button
               v-for="category in categories"
               :key="category"
@@ -760,7 +760,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               <code>{{ module.id }}</code>
               <p>{{ module.description }}</p>
               <div class="connector-meta">
-                <span>stage: {{ module.stage_name }}</span>
+                <span>阶段（stage）：{{ module.stage_name }}</span>
                 <span>{{ module.selected ? "已启用" : "可切换" }}</span>
               </div>
               <div class="capability-list">
@@ -802,17 +802,17 @@ async function submitStructuredGraphImport(): Promise<void> {
           >
             <div class="section-heading">
               <div>
-                <span class="eyebrow">RUNTIME CONFIG</span>
+                <span class="eyebrow">运行配置（Runtime Config）</span>
                 <h2>{{ selectedConfigTitle }}</h2>
                 <p>
-                  Source file:
+                  来源文件（source file）：
                   <code>{{ runtimeConfigQuery.data.value?.runtime_config_path ?? "read only process env" }}</code>
                 </p>
               </div>
               <button
                 class="modal-close-button"
                 type="button"
-                aria-label="Close runtime config"
+                aria-label="关闭运行配置"
                 @click="isConfigDialogOpen = false"
               >
                 x
@@ -820,7 +820,7 @@ async function submitStructuredGraphImport(): Promise<void> {
             </div>
 
             <p v-if="selectedConfigFields.length === 0" class="empty-state">
-              This module has no editable runtime config yet.
+              该模块目前没有可编辑的运行配置。
             </p>
 
             <div v-else class="config-editor-grid">
@@ -849,9 +849,9 @@ async function submitStructuredGraphImport(): Promise<void> {
                 :disabled="!runtimeConfigQuery.data.value?.writable"
                 @click="saveModuleConfig"
               >
-                Save runtime config
+                保存运行配置
               </ElButton>
-              <ElButton @click="isConfigDialogOpen = false">Close</ElButton>
+              <ElButton @click="isConfigDialogOpen = false">关闭</ElButton>
               <span>{{ configSaveMessage }}</span>
             </div>
           </section>
@@ -869,16 +869,16 @@ async function submitStructuredGraphImport(): Promise<void> {
         >
           <div class="section-heading">
             <div>
-              <span class="eyebrow">GRAPH RAG PROFILE</span>
-              <h2>{{ activePipeline?.surfaces[ragSection]?.mode ?? "graph surface" }}</h2>
+              <span class="eyebrow">Graph RAG 流程</span>
+              <h2>{{ activePipeline?.surfaces[ragSection]?.mode ?? "图谱流程界面（graph surface）" }}</h2>
               <p>
-                Graph RAG reuses the same console sections. Data is stored in
-                graph-rag.db, separate from ordinary RAG chunks and embeddings.
+                Graph RAG 复用同一套控制台分区。图数据写入 graph-rag.db，
+                与普通 RAG 的 chunk 和 embedding 分开存储。
               </p>
             </div>
             <span class="module-summary">
-              {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }} nodes /
-              {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }} edges
+              {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }} 个节点 /
+              {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }} 条边
             </span>
           </div>
 
@@ -887,12 +887,12 @@ async function submitStructuredGraphImport(): Promise<void> {
             class="rag-admin-grid"
           >
             <article class="rag-admin-card wide-card">
-              <span class="eyebrow">CSV TABLE IMPORT</span>
-              <h3>Import graph nodes and edges CSV</h3>
+              <span class="eyebrow">CSV 表格导入</span>
+              <h3>导入图节点和边（CSV）</h3>
               <p class="empty-state">
-                nodes CSV fields: node_id,name,type,properties_json. edges CSV
-                fields: edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json.
-                The import is all-or-nothing.
+                节点 CSV 字段：node_id,name,type,properties_json。
+                边 CSV 字段：edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json。
+                导入采用全量校验：有错误则不写入。
               </p>
               <label class="graph-csv-field">
                 <span>nodes_csv</span>
@@ -914,23 +914,23 @@ async function submitStructuredGraphImport(): Promise<void> {
               </label>
               <div class="panel-actions">
                 <ElButton type="primary" @click="submitCsvGraphImport">
-                  Import CSV graph
+                  导入 CSV 图数据
                 </ElButton>
                 <ElButton @click="fillGraphCsvExample">
-                  Fill sample CSV
+                  填入示例 CSV
                 </ElButton>
                 <span>{{ graphCsvImportMessage }}</span>
               </div>
               <ul v-if="graphCsvImportErrors.length > 0" class="graph-error-list">
                 <li v-for="error in graphCsvImportErrors" :key="`${error.line}-${error.field}-${error.message}`">
-                  line {{ error.line }} / {{ error.field }}: {{ error.message }}
+                  第 {{ error.line }} 行 / 字段 {{ error.field }}：{{ error.message }}
                 </li>
               </ul>
             </article>
 
             <article class="rag-admin-card wide-card">
-              <span class="eyebrow">STRUCTURED IMPORT</span>
-              <h3>Import nodes and edges JSON</h3>
+              <span class="eyebrow">结构化导入</span>
+              <h3>导入节点和边（JSON）</h3>
               <textarea
                 v-model="graphImportDraft"
                 class="rag-textarea"
@@ -939,7 +939,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               />
               <div class="panel-actions">
                 <ElButton type="primary" @click="submitStructuredGraphImport">
-                  Import structured graph
+                  导入结构化图数据
                 </ElButton>
                 <span>{{ graphImportMessage }}</span>
               </div>
@@ -951,7 +951,7 @@ async function submitStructuredGraphImport(): Promise<void> {
             class="memory-map-grid"
           >
             <article class="memory-map-card">
-              <span>Nodes - click to browse neighbors</span>
+              <span>节点列表：点击查看邻居</span>
               <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
               <div class="chunk-list graph-node-list">
                 <button
@@ -967,12 +967,12 @@ async function submitStructuredGraphImport(): Promise<void> {
                 </button>
               </div>
               <p v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0" class="empty-state">
-                no graph nodes yet
+                暂无图节点
               </p>
             </article>
 
             <article class="memory-map-card">
-              <span>Edges</span>
+              <span>边列表（Edges）</span>
               <strong>{{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
               <div class="capability-list">
                 <span
@@ -982,7 +982,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                   {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
                 </span>
                 <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
-                  no graph edges yet
+                  暂无图边
                 </span>
               </div>
             </article>
@@ -991,10 +991,9 @@ async function submitStructuredGraphImport(): Promise<void> {
           <div v-else class="memory-map-grid">
             <article class="memory-map-card">
               <span>{{ ragSection }}</span>
-              <strong>Coming soon for Graph RAG</strong>
+              <strong>Graph RAG 暂未实现该阶段</strong>
               <p>
-                The backend exposes this stage as a Graph RAG module, but the
-                executable implementation is still a placeholder.
+                后端已经把该阶段注册为 Graph RAG 模块，但当前仍是占位实现（placeholder）。
               </p>
               <div class="capability-list">
                 <span
@@ -1011,17 +1010,17 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'interface'" class="interface-section">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">INTERFACE GATEWAY</span>
-              <h2>Agent connectors</h2>
+              <span class="eyebrow">接口网关（Interface Gateway）</span>
+              <h2>Agent 连接器（connectors）</h2>
             </div>
             <span class="module-summary">
-              active: {{ interfaceConnectorsQuery.data.value?.active_connector ?? "loading" }}
+              当前：{{ interfaceConnectorsQuery.data.value?.active_connector ?? "加载中" }}
             </span>
           </div>
 
           <div class="interface-summary-grid">
             <article class="interface-summary-card">
-              <span>Agent-facing MCP tools</span>
+              <span>面向 Agent 的 MCP 工具</span>
               <div class="capability-list">
                 <span
                   v-for="tool in interfaceConnectorsQuery.data.value?.agent_exposed_tools ?? []"
@@ -1032,7 +1031,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               </div>
             </article>
             <article class="interface-summary-card">
-              <span>WebUI/admin only</span>
+              <span>仅 WebUI / 管理端可用</span>
               <div class="capability-list">
                 <span
                   v-for="capability in interfaceCapabilitiesQuery.data.value?.webui_admin_only ?? []"
@@ -1066,16 +1065,16 @@ async function submitStructuredGraphImport(): Promise<void> {
               <code>{{ connector.id }}</code>
               <p>{{ connector.description }}</p>
               <div class="connector-meta">
-                <span>transport: {{ connector.transport_id }}</span>
-                <span>admin: {{ connector.permissions.admin ? "enabled" : "blocked" }}</span>
-                <span>debug: {{ connector.permissions.debug_search ? "enabled" : "blocked" }}</span>
+                <span>传输（transport）：{{ connector.transport_id }}</span>
+                <span>管理权限：admin {{ connector.permissions.admin ? "已启用" : "已阻止" }}</span>
+                <span>调试检索：{{ connector.permissions.debug_search ? "已启用" : "已阻止" }}</span>
               </div>
               <div class="capability-list">
                 <span v-for="tool in connector.exposed_tools" :key="tool">
                   {{ tool }}
                 </span>
                 <span v-if="connector.exposed_tools.length === 0">
-                  no agent tools exposed
+                  未暴露 Agent 工具
                 </span>
               </div>
             </article>
@@ -1085,66 +1084,66 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'memory'" class="memory-map-section">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">VISUALIZATION ENGINE</span>
-              <h2>Memory Map</h2>
+              <span class="eyebrow">可视化引擎（Visualization）</span>
+              <h2>记忆图谱（Memory Map）</h2>
               <p>
-                Current view is raw_message -> document -> chunk -> embedding lineage.
-                It is not a full knowledge graph and not a raw-md file browser.
+                普通 RAG 显示 raw_message -> document -> chunk -> embedding 血缘链路；
+                Graph RAG 显示节点、边和一跳邻居。这里不是 raw-md 文件浏览器。
               </p>
             </div>
             <span v-if="!isGraphPipeline" class="module-summary">
-              page {{ memoryPage }} /
-              {{ visualizationChunksQuery.data.value?.count ?? 0 }} chunks /
-              {{ visualizationGraphQuery.data.value?.count?.nodes ?? 0 }} nodes
+              第 {{ memoryPage }} 页 /
+              {{ visualizationChunksQuery.data.value?.count ?? 0 }} 个 chunk /
+              {{ visualizationGraphQuery.data.value?.count?.nodes ?? 0 }} 个节点
             </span>
             <span v-else class="module-summary">
-              {{ graphNodesQuery.data.value?.count ?? 0 }} graph nodes /
-              {{ graphEdgesQuery.data.value?.count ?? 0 }} graph edges
+              {{ graphNodesQuery.data.value?.count ?? 0 }} 个图节点 /
+              {{ graphEdgesQuery.data.value?.count ?? 0 }} 条图边
             </span>
           </div>
 
           <template v-if="!isGraphPipeline">
           <div class="memory-pagination">
             <button type="button" :disabled="memoryPage <= 1" @click="previousMemoryPage">
-              Previous page
+              上一页
             </button>
             <span>
-              Page {{ memoryPage }} / offset {{ visualizationChunksQuery.data.value?.offset ?? memoryOffset }}
+              第 {{ memoryPage }} 页 / 偏移（offset）{{ visualizationChunksQuery.data.value?.offset ?? memoryOffset }}
             </span>
             <button
               type="button"
               :disabled="!visualizationChunksQuery.data.value?.has_more"
               @click="nextMemoryPage"
             >
-              Next page
+              下一页
             </button>
           </div>
 
           <div class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Chunk status</span>
+              <span>Chunk 状态</span>
               <strong>{{ visualizationChunksQuery.data.value?.view_id ?? "list_chunk_view" }}</strong>
-              <p>{{ visualizationChunksQuery.data.value?.message ?? "Loading memory list view" }}</p>
+              <p>{{ visualizationChunksQuery.data.value?.message ?? "正在加载记忆列表视图" }}</p>
               <div class="capability-list">
                 <span
                   v-for="item in visualizationChunksQuery.data.value?.items ?? []"
                   :key="item.chunk_id"
                 >
                   {{ item.status }} / {{ item.chunker_id ?? "fixed_length_chunker" }} /
-                  {{ item.embedding_status.embedded_count }} embedded /
-                  {{ item.embedding_status.stale_count }} stale
+                  已嵌入 {{ item.embedding_status.embedded_count }} /
+                  待更新 {{ item.embedding_status.stale_count }}
                 </span>
               </div>
             </article>
 
             <article class="memory-map-card">
-              <span>Lineage graph</span>
+              <span>血缘图（Lineage graph）</span>
               <strong>{{ visualizationGraphQuery.data.value?.view_id ?? "graph_knowledge_view" }}</strong>
-              <p>{{ visualizationGraphQuery.data.value?.message ?? "Loading minimal graph view" }}</p>
+              <p>{{ visualizationGraphQuery.data.value?.message ?? "正在加载最小图视图" }}</p>
               <div class="connector-meta">
-                <span>nodes: {{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }}</span>
-                <span>edges: {{ visualizationGraphQuery.data.value?.count.edges ?? 0 }}</span>
-                <span>status: {{ visualizationGraphQuery.data.value?.status ?? "loading" }}</span>
+                <span>节点：{{ visualizationGraphQuery.data.value?.count.nodes ?? 0 }}</span>
+                <span>边：{{ visualizationGraphQuery.data.value?.count.edges ?? 0 }}</span>
+                <span>状态：{{ visualizationGraphQuery.data.value?.status ?? "加载中" }}</span>
               </div>
             </article>
           </div>
@@ -1161,10 +1160,10 @@ async function submitStructuredGraphImport(): Promise<void> {
                 <code>{{ lineageLabel(item) }}</code>
               </div>
               <div class="connector-meta">
-                <span>raw: {{ item.raw_message_id ?? "none" }}</span>
-                <span>doc: {{ item.document_id }}</span>
+                <span>原始消息（raw）：{{ item.raw_message_id ?? "无" }}</span>
+                <span>文档（doc）：{{ item.document_id }}</span>
                 <span>chunk: {{ item.chunk_id }}</span>
-                <span>embeddings: {{ item.embedding_status.embedding_count }}</span>
+                <span>嵌入记录（embeddings）：{{ item.embedding_status.embedding_count }}</span>
               </div>
             </article>
             <p
@@ -1179,34 +1178,33 @@ async function submitStructuredGraphImport(): Promise<void> {
           <template v-else>
           <div class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Graph store</span>
+              <span>图存储（Graph store）</span>
               <strong>{{ graphHealthQuery.data.value?.store?.store_id ?? "graph_rag_store_sqlite" }}</strong>
               <p>
-                Graph RAG Memory Map reads graph_nodes and graph_edges from
-                graph-rag.db. It is not a raw-md file browser and not the
-                ordinary chunk lineage view.
+                Graph RAG 的记忆图谱从 graph-rag.db 读取 graph_nodes 和 graph_edges。
+                它不是 raw-md 文件浏览器，也不是普通 chunk 血缘视图。
               </p>
               <div class="connector-meta">
-                <span>db: {{ graphHealthQuery.data.value?.store?.db_path ?? "data/sqlite/graph-rag.db" }}</span>
-                <span>nodes: {{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }}</span>
-                <span>edges: {{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }}</span>
+                <span>数据库（db）：{{ graphHealthQuery.data.value?.store?.db_path ?? "data/sqlite/graph-rag.db" }}</span>
+                <span>节点：{{ graphHealthQuery.data.value?.store?.counts?.nodes ?? 0 }}</span>
+                <span>边：{{ graphHealthQuery.data.value?.store?.counts?.edges ?? 0 }}</span>
               </div>
             </article>
 
             <article class="memory-map-card">
-              <span>Node detail</span>
-              <strong>{{ selectedGraphNode?.name ?? "Select a node" }}</strong>
+              <span>节点详情（Node detail）</span>
+              <strong>{{ selectedGraphNode?.name ?? "请选择一个节点" }}</strong>
               <p v-if="selectedGraphNode">
                 {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
-                source: {{ selectedGraphNode.source ?? "unknown_source" }}
+                来源（source）：{{ selectedGraphNode.source ?? "unknown_source" }}
               </p>
               <p v-else>
-                Select a graph node in Manage to load one-hop incoming and outgoing edges.
+                请在“管理”页面选择一个图节点，以加载一跳入边和出边。
               </p>
               <div v-if="selectedGraphNode" class="connector-meta">
-                <span>created: {{ selectedGraphNode.created_at }}</span>
-                <span>updated: {{ selectedGraphNode.updated_at }}</span>
-                <span>properties: {{ JSON.stringify(selectedGraphNode.properties) }}</span>
+                <span>创建时间：{{ selectedGraphNode.created_at }}</span>
+                <span>更新时间：{{ selectedGraphNode.updated_at }}</span>
+                <span>属性（properties）：{{ JSON.stringify(selectedGraphNode.properties) }}</span>
               </div>
               <p v-if="graphBrowseMessage" class="rag-message error">
                 {{ graphBrowseMessage }}
@@ -1216,7 +1214,7 @@ async function submitStructuredGraphImport(): Promise<void> {
 
           <div class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Nodes - click to browse neighbors</span>
+              <span>节点列表：点击查看邻居</span>
               <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
               <div class="chunk-list graph-node-list">
                 <button
@@ -1234,11 +1232,10 @@ async function submitStructuredGraphImport(): Promise<void> {
             </article>
 
             <article class="memory-map-card">
-              <span>One-hop graph view</span>
-              <strong>{{ selectedGraphNeighbors?.count.neighbor_nodes ?? 0 }} neighbors</strong>
+              <span>一跳图视图（One-hop graph）</span>
+              <strong>{{ selectedGraphNeighbors?.count.neighbor_nodes ?? 0 }} 个邻居</strong>
               <p>
-                Lightweight SVG graph view. This is not Canvas, not a large
-                graph editor, and not graph vector retrieval.
+                轻量 SVG 图视图。它不是 Canvas 图编辑器，也不是图向量检索。
               </p>
               <svg
                 v-if="selectedGraphNode && selectedGraphNeighbors"
@@ -1281,7 +1278,7 @@ async function submitStructuredGraphImport(): Promise<void> {
 
           <div v-if="selectedGraphNeighbors" class="memory-map-grid">
             <article class="memory-map-card">
-              <span>Incoming edges</span>
+              <span>入边（Incoming edges）</span>
               <strong>{{ selectedGraphNeighbors.count.incoming_edges }}</strong>
               <div class="capability-list">
                 <span
@@ -1291,13 +1288,13 @@ async function submitStructuredGraphImport(): Promise<void> {
                   {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
                 </span>
                 <span v-if="selectedGraphNeighbors.incoming_edges.length === 0">
-                  no incoming edges
+                  暂无入边
                 </span>
               </div>
             </article>
 
             <article class="memory-map-card">
-              <span>Outgoing edges</span>
+              <span>出边（Outgoing edges）</span>
               <strong>{{ selectedGraphNeighbors.count.outgoing_edges }}</strong>
               <div class="capability-list">
                 <span
@@ -1307,7 +1304,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                   {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
                 </span>
                 <span v-if="selectedGraphNeighbors.outgoing_edges.length === 0">
-                  no outgoing edges
+                  暂无出边
                 </span>
               </div>
             </article>
@@ -1318,10 +1315,10 @@ async function submitStructuredGraphImport(): Promise<void> {
         <section v-if="activeSection === 'audit'" class="rag-admin-section">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">AUDIT LOG</span>
+              <span class="eyebrow">审计日志（Audit Log）</span>
               <h2>操作日志</h2>
             </div>
-            <span class="module-summary">{{ auditLogsQuery.data.value?.count ?? 0 }} logs</span>
+            <span class="module-summary">{{ auditLogsQuery.data.value?.count ?? 0 }} 条日志</span>
           </div>
           <div class="chunk-list">
             <button
@@ -1331,7 +1328,7 @@ async function submitStructuredGraphImport(): Promise<void> {
             >
               <span>{{ log.surface }} / {{ log.status }}</span>
               <strong>{{ log.action }} -> {{ log.target_type }}</strong>
-              <small>{{ log.target_id ?? "none" }} / {{ log.created_at }}</small>
+              <small>{{ log.target_id ?? "无" }} / {{ log.created_at }}</small>
             </button>
           </div>
           <p v-if="(auditLogsQuery.data.value?.logs ?? []).length === 0" class="empty-state">
