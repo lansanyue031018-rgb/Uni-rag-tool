@@ -11,6 +11,20 @@ export default defineConfig(({ mode }) => {
   return {
     base: "./",
     plugins: [vue()],
+    build: {
+      rollupOptions: {
+        onwarn(warning, defaultHandler) {
+          const warningFile = String(warning.loc?.file ?? warning.id ?? "");
+          if (
+            warning.code === "INVALID_ANNOTATION" &&
+            warningFile.includes("@vueuse/core")
+          ) {
+            return;
+          }
+          defaultHandler(warning);
+        },
+      },
+    },
     server: {
       host: "127.0.0.1",
       port: 5173,
