@@ -343,6 +343,21 @@ GET  /api/graph-rag/nodes/{node_id}/neighbors
 
 CSV 导入使用整批校验：缺字段、`properties_json` 非法、`confidence` 超出 0..1、边引用不存在节点时，不写入 `graph_nodes` / `graph_edges`，只返回错误报告并记录 failed import job。WebUI 的 Graph RAG 页面可一键填充示例 CSV、导入节点/边、点击节点查看详情和一跳入边/出边；当前视图是轻量 SVG 邻居视图，不是 Canvas 大图谱、图编辑器、LLM 抽取或图向量检索。
 
+Graph RAG Phase 3 图嵌入、检索与 Memory Map 联动：
+
+```txt
+POST /api/graph-rag/embeddings/reindex
+GET  /api/graph-rag/embeddings/jobs
+POST /api/graph-rag/search
+GET  /api/graph-rag/edges/{edge_id}
+```
+
+`POST /api/graph-rag/embeddings/reindex` 会立即创建后台任务并返回 `job_id`，不再阻塞等待全部节点和边嵌入完成。任务状态可通过 `GET /api/graph-rag/embeddings/jobs` 查询，状态包括 `pending`、`running`、`completed`、`partial_failed`、`failed`。
+
+Graph Search 当前闭环是：`query -> embedding -> node/edge vector search -> one-hop subgraph`。WebUI 的 Graph RAG 检索结果会显示节点/边命中、score、model、evidence，并把最近一次检索子图优先显示到 Memory Map。Memory Map 会标明当前显示来源：最近检索子图、选中节点一跳图或全量图数据。
+
+当前图谱画布仍是轻量 SVG 实现，支持缩放、拖拽、节点点击、边点击、选中高亮、检索命中高亮和边方向箭头；它不是 G6 完整图编辑器。`graph_extractor_llm` 和 `graph_semantic_segmenter` 仍保持 `coming_soon`，本阶段不接入 LLM 主体/关系抽取。
+
 ## 8. 本地工具 ZIP 打包
 
 ```powershell
@@ -412,8 +427,8 @@ disabled reason。前端只消费这些约束，不在 Vue 里单独写死兼容
 Ingest      显示 CSV/JSON 图导入
 Manage      显示 graph nodes / graph edges
 Memory Map  显示 node/edge graph view
-Search      暂时显示 graph retrieval placeholder
-Reindex     暂时显示 graph embedding placeholder
+Search      显示 graph_vector_retriever 检索闭环
+Reindex     显示 graph node/edge embedding 后台任务
 Eval        暂时显示 graph eval placeholder
 ```
 
@@ -457,7 +472,7 @@ Graph RAG 最小存储应包含：
 - `graph_node_embeddings`：节点名称、别名、描述的向量。
 - `graph_edge_embeddings`：边关系、证据句、边描述的向量。
 - `graph_triple_embeddings`：`subject - predicate - object` 三元组整体向量，可选。
-- `graph_import_jobs` 和 `graph_retrieval_logs`：导入、抽取、检索记录。
+- `graph_import_jobs`、`graph_embedding_jobs` 和 `graph_retrieval_logs`：导入、嵌入重建、抽取、检索记录。
 
 普通 RAG 的 chunk 可以作为 Graph RAG 节点/边的证据来源引用，例如保存 `raw_message_id`、`document_id`、`chunk_id`，但这只是追溯关系，不代表两个系统共用同一张 embedding 表。
 

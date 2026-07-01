@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import threading
+import time
 from functools import lru_cache
 from typing import Any, Protocol
 
@@ -45,6 +47,7 @@ class GraphRagService:
         self.store = store
         self.embedder = embedder
         self.embedding_config_error = embedding_config_error
+        self._embedding_job_lock = threading.Lock()
 
     def close(self) -> None:
         self.store.close()
@@ -229,75 +232,152 @@ class GraphRagService:
                 "message": self.embedding_config_error
                 or "embedding is not configured for Graph RAG",
             }
+        if not self._embedding_job_lock.acquire(blocking=False):
+            return {
+                "ok": False,
+                "code": "GRAPH_EMBEDDING_JOB_RUNNING",
+                "job": self.store.latest_graph_embedding_job(),
+                "message": "A Graph RAG embedding reindex job is already running.",
+            }
 
         model_id = self.embedder.model
-        nodes = self.store.list_nodes_for_embedding(
-            model_id=model_id,
-            scope=clean_scope,
-            limit=limit,
-        )
-        remaining_limit = None if limit is None else max(0, int(limit) - len(nodes))
-        edges = (
-            []
-            if remaining_limit == 0
-            else self.store.list_edges_for_embedding(
+        try:
+            nodes = self.store.list_nodes_for_embedding(
                 model_id=model_id,
                 scope=clean_scope,
-                limit=remaining_limit,
+                limit=limit,
             )
-        )
+            remaining_limit = None if limit is None else max(0, int(limit) - len(nodes))
+            edges = (
+                []
+                if remaining_limit == 0
+                else self.store.list_edges_for_embedding(
+                    model_id=model_id,
+                    scope=clean_scope,
+                    limit=remaining_limit,
+                )
+            )
+            job = self.store.create_graph_embedding_job(
+                scope=clean_scope,
+                target_model_id=model_id,
+                total_nodes=len(nodes),
+                total_edges=len(edges),
+            )
+            thread = threading.Thread(
+                target=self._run_embedding_job,
+                args=(job["job_id"], nodes, edges, model_id),
+                daemon=True,
+            )
+            thread.start()
+            return {
+                "ok": True,
+                "queued": True,
+                "job": job,
+                "message": "Graph embedding reindex job has been queued.",
+            }
+        except Exception:
+            self._embedding_job_lock.release()
+            raise
 
-        node_records: list[dict[str, Any]] = []
-        edge_records: list[dict[str, Any]] = []
-        failures: list[dict[str, str]] = []
+    def list_embedding_jobs(self, *, limit: int = 20) -> dict[str, Any]:
+        jobs = self.store.list_graph_embedding_jobs(limit=limit)
+        return {"ok": True, "jobs": jobs, "count": len(jobs)}
 
-        for node in nodes:
-            try:
-                vector = self.embedder.embed([self.node_embedding_text(node)])[0]
-                node_records.append(
+    def _run_embedding_job(
+        self,
+        job_id: str,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+        model_id: str,
+    ) -> None:
+        processed_nodes = 0
+        processed_edges = 0
+        succeeded_nodes = 0
+        succeeded_edges = 0
+        failed_nodes = 0
+        failed_edges = 0
+        failures: list[str] = []
+        try:
+            self.store.mark_graph_embedding_job_running(job_id)
+            for node in nodes:
+                processed_nodes += 1
+                try:
+                    if self.embedder is None:
+                        raise RuntimeError("embedding is not configured for Graph RAG")
+                    vector = self.embedder.embed([self.node_embedding_text(node)])[0]
                     self.store.upsert_node_embedding(
                         node_id=str(node["node_id"]),
                         embedding_id=vector.embedding_id,
                         model_id=vector.model_id,
                         vector=vector.vector,
                     )
+                    succeeded_nodes += 1
+                except Exception as exc:  # pragma: no cover - upstream errors vary
+                    failed_nodes += 1
+                    failures.append(f"node:{node.get('node_id')}: {exc}")
+                self.store.update_graph_embedding_job_progress(
+                    job_id,
+                    processed_nodes=processed_nodes,
+                    succeeded_nodes=succeeded_nodes,
+                    failed_nodes=failed_nodes,
                 )
-            except Exception as exc:  # pragma: no cover - upstream errors vary
-                failures.append({"target_type": "node", "target_id": str(node["node_id"]), "message": str(exc)})
 
-        for edge in edges:
-            try:
-                vector = self.embedder.embed([self.edge_embedding_text(edge)])[0]
-                edge_records.append(
+            for edge in edges:
+                processed_edges += 1
+                try:
+                    if self.embedder is None:
+                        raise RuntimeError("embedding is not configured for Graph RAG")
+                    vector = self.embedder.embed([self.edge_embedding_text(edge)])[0]
                     self.store.upsert_edge_embedding(
                         edge_id=str(edge["edge_id"]),
                         embedding_id=vector.embedding_id,
                         model_id=vector.model_id,
                         vector=vector.vector,
                     )
+                    succeeded_edges += 1
+                except Exception as exc:  # pragma: no cover - upstream errors vary
+                    failed_edges += 1
+                    failures.append(f"edge:{edge.get('edge_id')}: {exc}")
+                self.store.update_graph_embedding_job_progress(
+                    job_id,
+                    processed_edges=processed_edges,
+                    succeeded_edges=succeeded_edges,
+                    failed_edges=failed_edges,
                 )
-            except Exception as exc:  # pragma: no cover - upstream errors vary
-                failures.append({"target_type": "edge", "target_id": str(edge["edge_id"]), "message": str(exc)})
 
-        return {
-            "ok": len(failures) == 0,
-            "scope": clean_scope,
-            "model_id": model_id,
-            "processed": {
-                "nodes": len(node_records),
-                "edges": len(edge_records),
-            },
-            "records": {
-                "nodes": node_records,
-                "edges": edge_records,
-            },
-            "failures": failures,
-            "message": (
-                "Graph node/edge embeddings have been refreshed."
-                if not failures
-                else "Graph embedding refresh completed with failures."
-            ),
-        }
+            if failed_nodes or failed_edges:
+                status = "partial_failed" if succeeded_nodes or succeeded_edges else "failed"
+            else:
+                status = "completed"
+            self.store.finish_graph_embedding_job(
+                job_id,
+                status=status,
+                error_message="; ".join(failures[:5]) if failures else None,
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            self.store.finish_graph_embedding_job(
+                job_id,
+                status="failed",
+                error_message=str(exc),
+            )
+        finally:
+            self._embedding_job_lock.release()
+
+    def reindex_embeddings_sync(
+        self,
+        *,
+        scope: str = "stale",
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Test helper for callers that explicitly need blocking reindex semantics."""
+        result = self.reindex_embeddings(scope=scope, limit=limit)
+        if not result.get("ok"):
+            return result
+        job = result["job"]
+        while job["status"] in {"pending", "running"}:
+            time.sleep(0.01)
+            job = self.store.get_graph_embedding_job(job["job_id"]) or job
+        return {"ok": job["status"] == "completed", "job": job}
 
     def search(
         self,

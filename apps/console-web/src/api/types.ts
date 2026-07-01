@@ -578,7 +578,10 @@ export interface GraphRagHealth {
       stale_node_embeddings?: number;
       stale_edge_embeddings?: number;
       import_jobs: number;
+      embedding_jobs?: number;
+      pending_embedding_jobs?: number;
     };
+    latest_embedding_job?: GraphEmbeddingJob | null;
   };
   embedding?: Record<string, unknown>;
   message: string;
@@ -699,6 +702,8 @@ export interface GraphSearchResponse {
 
 export interface GraphEmbeddingReindexResponse {
   ok: boolean;
+  queued?: boolean;
+  job?: GraphEmbeddingJob | null;
   scope?: string;
   model_id?: string;
   processed?: {
@@ -716,6 +721,32 @@ export interface GraphEmbeddingReindexResponse {
   }>;
   code?: string;
   message?: string;
+}
+
+export interface GraphEmbeddingJob {
+  job_id: string;
+  scope: ReindexScope | string;
+  status: "pending" | "running" | "completed" | "partial_failed" | "failed" | string;
+  target_model_id: string | null;
+  total_nodes: number;
+  total_edges: number;
+  processed_nodes: number;
+  processed_edges: number;
+  succeeded_nodes: number;
+  succeeded_edges: number;
+  failed_nodes: number;
+  failed_edges: number;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export interface GraphEmbeddingJobsResponse {
+  ok: boolean;
+  jobs: GraphEmbeddingJob[];
+  count: number;
 }
 
 export interface StructuredGraphImportPayload {

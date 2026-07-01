@@ -6,6 +6,7 @@ import { computed, ref } from "vue";
 import {
   fetchAuditLogs,
   fetchConsoleHealth,
+  fetchGraphEmbeddingJobs,
   fetchGraphEdges,
   fetchGraphEdge,
   fetchGraphNode,
@@ -33,6 +34,7 @@ import type {
   ModuleStatus,
   GraphEdge,
   GraphEdgeResponse,
+  GraphEmbeddingJob,
   GraphNode,
   GraphNodeNeighborsResponse,
   GraphSearchResponse,
@@ -97,6 +99,9 @@ const graphSearchResult = ref<GraphSearchResponse | null>(null);
 const graphSearchMessage = ref("");
 const graphReindexScope = ref<"stale" | "model_mismatch" | "all">("all");
 const graphReindexMessage = ref("");
+const graphNodeTypeFilter = ref("");
+const graphRelationFilter = ref("");
+const graphKeywordFilter = ref("");
 const graphCanvasScale = ref(1);
 const graphCanvasOffset = ref({ x: 0, y: 0 });
 const graphDragStart = ref<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
@@ -234,6 +239,15 @@ const graphEdgesQuery = useQuery({
   ),
 });
 
+const graphEmbeddingJobsQuery = useQuery({
+  queryKey: ["graph-embedding-jobs", runtimeConfig.apiBaseUrl],
+  queryFn: () => fetchGraphEmbeddingJobs(runtimeConfig.apiBaseUrl),
+  enabled: computed(
+    () => pipelinesQuery.data.value?.active_profile_id === "graph_rag",
+  ),
+  refetchInterval: 3_000,
+});
+
 const categoryLabels: Record<string, string> = {
   all: "全部模块",
   embedding: "嵌入模型",
@@ -334,6 +348,62 @@ const graphCanvasEdges = computed<GraphEdge[]>(() => {
 const graphCanvasNodeMap = computed(() =>
   new Map(graphCanvasNodes.value.map((node) => [node.node_id, node])),
 );
+
+const graphSearchHitNodeIds = computed(
+  () =>
+    new Set(
+      (graphSearchResult.value?.hits ?? [])
+        .filter((hit) => hit.hit_type === "node" && hit.node_id)
+        .map((hit) => String(hit.node_id)),
+    ),
+);
+
+const graphSearchHitEdgeIds = computed(
+  () =>
+    new Set(
+      (graphSearchResult.value?.hits ?? [])
+        .filter((hit) => hit.hit_type === "edge" && hit.edge_id)
+        .map((hit) => String(hit.edge_id)),
+    ),
+);
+
+const latestGraphEmbeddingJob = computed<GraphEmbeddingJob | null>(
+  () =>
+    graphEmbeddingJobsQuery.data.value?.jobs[0] ??
+    graphHealthQuery.data.value?.store?.latest_embedding_job ??
+    null,
+);
+
+const graphMemorySourceLabel = computed(() => {
+  if (graphSearchResult.value?.subgraph) {
+    return "最近检索子图";
+  }
+  if (selectedGraphNeighbors.value) {
+    return "选中节点一跳图";
+  }
+  return "全量图数据";
+});
+
+const filteredGraphNodes = computed(() => {
+  const nodeType = graphNodeTypeFilter.value.trim().toLowerCase();
+  const keyword = graphKeywordFilter.value.trim().toLowerCase();
+  return (graphNodesQuery.data.value?.nodes ?? []).filter((node) => {
+    const matchesType = !nodeType || node.type.toLowerCase().includes(nodeType);
+    const text = `${node.node_id} ${node.name} ${node.type} ${node.source ?? ""} ${JSON.stringify(node.properties)}`.toLowerCase();
+    return matchesType && (!keyword || text.includes(keyword));
+  });
+});
+
+const filteredGraphEdges = computed(() => {
+  const relation = graphRelationFilter.value.trim().toLowerCase();
+  const keyword = graphKeywordFilter.value.trim().toLowerCase();
+  return (graphEdgesQuery.data.value?.edges ?? []).filter((edge) => {
+    const matchesRelation =
+      !relation || edge.relation_type.toLowerCase().includes(relation);
+    const text = `${edge.edge_id} ${edge.source_node_id} ${edge.target_node_id} ${edge.relation_type} ${edge.evidence ?? ""} ${edge.source ?? ""} ${JSON.stringify(edge.properties)}`.toLowerCase();
+    return matchesRelation && (!keyword || text.includes(keyword));
+  });
+});
 
 function categoryForStage(stageId: string): string {
   if (stageId === "segmentation") {
@@ -518,6 +588,7 @@ function retryAll(): void {
   void graphHealthQuery.refetch();
   void graphNodesQuery.refetch();
   void graphEdgesQuery.refetch();
+  void graphEmbeddingJobsQuery.refetch();
 }
 
 async function switchPipeline(profileId: string): Promise<void> {
@@ -563,6 +634,7 @@ async function refreshGraphViews(): Promise<void> {
   await graphHealthQuery.refetch();
   await graphNodesQuery.refetch();
   await graphEdgesQuery.refetch();
+  await graphEmbeddingJobsQuery.refetch();
   if (selectedGraphNode.value) {
     await selectGraphNode(selectedGraphNode.value.node_id);
   }
@@ -578,8 +650,8 @@ async function reindexGraph(): Promise<void> {
     graphReindexMessage.value = result.message ?? result.code ?? "图嵌入（Graph embedding）失败。";
     return;
   }
-  graphReindexMessage.value =
-    `图嵌入完成：节点 ${result.processed?.nodes ?? 0}，边 ${result.processed?.edges ?? 0}。`;
+  graphReindexMessage.value = `图嵌入后台任务已创建：${result.job?.job_id ?? "unknown job"}。`;
+  await graphEmbeddingJobsQuery.refetch();
   await graphHealthQuery.refetch();
 }
 
@@ -607,6 +679,16 @@ async function searchGraph(): Promise<void> {
   selectedGraphEdge.value = null;
   graphSearchMessage.value =
     `图检索完成：命中 ${result.hits.length} 条，子图节点 ${result.subgraph.count.nodes}，边 ${result.subgraph.count.edges}。`;
+}
+
+async function selectGraphSearchHit(hit: GraphSearchResponse["hits"][number]): Promise<void> {
+  if (hit.hit_type === "node" && hit.node_id) {
+    await selectGraphNode(hit.node_id);
+    return;
+  }
+  if (hit.edge_id) {
+    await selectGraphEdge(hit.edge_id);
+  }
 }
 
 async function submitCsvGraphImport(): Promise<void> {
@@ -1138,7 +1220,12 @@ async function submitStructuredGraphImport(): Promise<void> {
                   v-for="hit in graphSearchResult?.hits ?? []"
                   :key="hit.embedding_id"
                   type="button"
-                  @click="hit.hit_type === 'node' && hit.node_id ? selectGraphNode(hit.node_id) : hit.edge_id ? selectGraphEdge(hit.edge_id) : undefined"
+                  :class="{
+                    active:
+                      (hit.hit_type === 'node' && hit.node_id === selectedGraphNode?.node_id) ||
+                      (hit.hit_type === 'edge' && hit.edge_id === selectedGraphEdge?.edge.edge_id),
+                  }"
+                  @click="selectGraphSearchHit(hit)"
                 >
                   <span>{{ hit.hit_type }} / score {{ hit.score.toFixed(3) }}</span>
                   <strong>
@@ -1146,6 +1233,9 @@ async function submitStructuredGraphImport(): Promise<void> {
                   </strong>
                   <small>
                     {{ hit.node_id ?? hit.edge_id }} / {{ hit.model_id }} / {{ hit.dimension }}d
+                  </small>
+                  <small v-if="hit.edge?.evidence">
+                    evidence：{{ hit.edge.evidence }}
                   </small>
                 </button>
               </div>
@@ -1161,7 +1251,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               <strong>节点/边 embedding 入库</strong>
               <p>
                 Graph RAG 会把节点和边分别写入 graph_node_embeddings 与 graph_edge_embeddings，
-                不会混用普通 RAG 的 chunk embeddings。
+                不会混用普通 RAG 的 chunk embeddings。点击后会立即创建后台任务。
               </p>
               <label class="graph-csv-field">
                 <span>范围（scope）</span>
@@ -1173,7 +1263,10 @@ async function submitStructuredGraphImport(): Promise<void> {
               </label>
               <div class="panel-actions">
                 <ElButton type="primary" @click="reindexGraph">
-                  生成图嵌入
+                  生成图嵌入后台任务
+                </ElButton>
+                <ElButton @click="graphEmbeddingJobsQuery.refetch()">
+                  刷新任务
                 </ElButton>
                 <span>{{ graphReindexMessage }}</span>
               </div>
@@ -1188,7 +1281,37 @@ async function submitStructuredGraphImport(): Promise<void> {
               <div class="connector-meta">
                 <span>stale nodes：{{ graphHealthQuery.data.value?.store?.counts?.stale_node_embeddings ?? 0 }}</span>
                 <span>stale edges：{{ graphHealthQuery.data.value?.store?.counts?.stale_edge_embeddings ?? 0 }}</span>
+                <span>pending jobs：{{ graphHealthQuery.data.value?.store?.counts?.pending_embedding_jobs ?? 0 }}</span>
                 <span>embedding：{{ graphHealthQuery.data.value?.modules?.embedding?.status ?? "unconfigured" }}</span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>最新任务（Latest job）</span>
+              <strong>{{ latestGraphEmbeddingJob?.status ?? "暂无任务" }}</strong>
+              <div v-if="latestGraphEmbeddingJob" class="connector-meta">
+                <span>job_id：{{ latestGraphEmbeddingJob.job_id }}</span>
+                <span>scope：{{ latestGraphEmbeddingJob.scope }}</span>
+                <span>model：{{ latestGraphEmbeddingJob.target_model_id ?? "unknown" }}</span>
+                <span>nodes：{{ latestGraphEmbeddingJob.processed_nodes }} / {{ latestGraphEmbeddingJob.total_nodes }}</span>
+                <span>edges：{{ latestGraphEmbeddingJob.processed_edges }} / {{ latestGraphEmbeddingJob.total_edges }}</span>
+                <span v-if="latestGraphEmbeddingJob.error_message">error：{{ latestGraphEmbeddingJob.error_message }}</span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>任务列表（Jobs）</span>
+              <strong>{{ graphEmbeddingJobsQuery.data.value?.count ?? 0 }} 条</strong>
+              <div class="chunk-list">
+                <button
+                  v-for="job in graphEmbeddingJobsQuery.data.value?.jobs ?? []"
+                  :key="job.job_id"
+                  type="button"
+                >
+                  <span>{{ job.status }} / {{ job.scope }}</span>
+                  <strong>{{ job.processed_nodes + job.processed_edges }} / {{ job.total_nodes + job.total_edges }}</strong>
+                  <small>{{ job.target_model_id ?? "unknown model" }} / {{ job.updated_at }}</small>
+                </button>
               </div>
             </article>
           </div>
@@ -1197,15 +1320,34 @@ async function submitStructuredGraphImport(): Promise<void> {
             v-else-if="ragSection === 'chunks'"
             class="memory-map-grid"
           >
+            <article class="memory-map-card wide-card">
+              <span>图数据筛选（Graph filters）</span>
+              <strong>筛选当前页节点和边</strong>
+              <div class="graph-filter-grid">
+                <label class="graph-csv-field">
+                  <span>节点类型（node type）</span>
+                  <input v-model="graphNodeTypeFilter" placeholder="person / project / concept" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>关系类型（relation_type）</span>
+                  <input v-model="graphRelationFilter" placeholder="builds / implements" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>关键词</span>
+                  <input v-model="graphKeywordFilter" placeholder="名称、ID、证据、属性" />
+                </label>
+              </div>
+            </article>
+
             <article class="memory-map-card">
               <span>节点列表：点击查看邻居</span>
-              <strong>{{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
+              <strong>{{ filteredGraphNodes.length }} / {{ graphNodesQuery.data.value?.count ?? 0 }}</strong>
               <div class="chunk-list graph-node-list">
                 <button
-                  v-for="node in graphNodesQuery.data.value?.nodes ?? []"
+                  v-for="node in filteredGraphNodes"
                   :key="node.node_id"
                   type="button"
-                  :class="{ active: selectedGraphNode?.node_id === node.node_id }"
+                  :class="{ active: selectedGraphNode?.node_id === node.node_id, searchHit: graphSearchHitNodeIds.has(node.node_id) }"
                   @click="selectGraphNode(node.node_id)"
                 >
                   <span>{{ node.node_id }} / {{ node.type }}</span>
@@ -1213,25 +1355,30 @@ async function submitStructuredGraphImport(): Promise<void> {
                   <small>{{ node.source ?? "unknown_source" }}</small>
                 </button>
               </div>
-              <p v-if="(graphNodesQuery.data.value?.nodes ?? []).length === 0" class="empty-state">
-                暂无图节点
+              <p v-if="filteredGraphNodes.length === 0" class="empty-state">
+                当前筛选条件下暂无图节点。
               </p>
             </article>
 
             <article class="memory-map-card">
               <span>边列表（Edges）</span>
-              <strong>{{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
-              <div class="capability-list">
-                <span
-                  v-for="edge in graphEdgesQuery.data.value?.edges ?? []"
+              <strong>{{ filteredGraphEdges.length }} / {{ graphEdgesQuery.data.value?.count ?? 0 }}</strong>
+              <div class="chunk-list">
+                <button
+                  v-for="edge in filteredGraphEdges"
                   :key="edge.edge_id"
+                  type="button"
+                  :class="{ active: selectedGraphEdge?.edge.edge_id === edge.edge_id, searchHit: graphSearchHitEdgeIds.has(edge.edge_id) }"
+                  @click="selectGraphEdge(edge.edge_id)"
                 >
-                  {{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}
-                </span>
-                <span v-if="(graphEdgesQuery.data.value?.edges ?? []).length === 0">
-                  暂无图边
-                </span>
+                  <span>{{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}</span>
+                  <strong>{{ edge.edge_id }}</strong>
+                  <small>{{ edge.evidence ?? "无 evidence" }}</small>
+                </button>
               </div>
+              <p v-if="filteredGraphEdges.length === 0" class="empty-state">
+                当前筛选条件下暂无图边。
+              </p>
             </article>
           </div>
 
@@ -1528,7 +1675,7 @@ async function submitStructuredGraphImport(): Promise<void> {
               <span>图谱画布（Graph canvas）</span>
               <strong>{{ graphCanvasNodes.length }} 个节点 / {{ graphCanvasEdges.length }} 条边</strong>
               <p>
-                支持缩放、拖拽、节点点击和边点击。当前使用内置 SVG 画布实现，未新增 G6 依赖。
+                当前显示：{{ graphMemorySourceLabel }}。支持缩放、拖拽、节点点击和边点击；当前使用轻量 SVG，没有新增 G6 依赖。
               </p>
               <div class="graph-canvas-toolbar">
                 <button type="button" @click="zoomGraphCanvas(0.15)">放大</button>
@@ -1545,11 +1692,25 @@ async function submitStructuredGraphImport(): Promise<void> {
                 @mouseup="stopGraphDrag"
                 @mouseleave="stopGraphDrag"
               >
+                <defs>
+                  <marker
+                    id="graph-arrow"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 0 L 10 5 L 0 10 z" />
+                  </marker>
+                </defs>
                 <g :transform="graphCanvasTransform()">
                   <g
                     v-for="edge in graphCanvasEdges"
                     :key="edge.edge_id"
                     class="graph-edge-group"
+                    :class="{ active: selectedGraphEdge?.edge.edge_id === edge.edge_id, searchHit: graphSearchHitEdgeIds.has(edge.edge_id) }"
                     @click.stop="selectGraphEdge(edge.edge_id)"
                   >
                     <line
@@ -1558,6 +1719,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                       :y1="graphNodeById(edge.source_node_id)?.y"
                       :x2="graphNodeById(edge.target_node_id)?.x"
                       :y2="graphNodeById(edge.target_node_id)?.y"
+                      marker-end="url(#graph-arrow)"
                     />
                     <text
                       v-if="graphNodeById(edge.source_node_id) && graphNodeById(edge.target_node_id)"
@@ -1572,7 +1734,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                     v-for="node in graphCanvasNodes"
                     :key="node.node_id"
                     class="graph-node-group"
-                    :class="{ active: selectedGraphNode?.node_id === node.node_id }"
+                    :class="{ active: selectedGraphNode?.node_id === node.node_id, searchHit: graphSearchHitNodeIds.has(node.node_id) }"
                     @click.stop="selectGraphNode(node.node_id)"
                   >
                     <circle :cx="node.x" :cy="node.y" r="30" />
