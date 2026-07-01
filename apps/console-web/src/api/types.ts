@@ -315,7 +315,8 @@ export type ReindexScope = "model_mismatch" | "stale" | "all";
 export type RetrieverId =
   | "semantic_search"
   | "fallback_keyword_only"
-  | "hybrid_search";
+  | "hybrid_search"
+  | "graph_vector_retriever";
 export type ChunkStatusFilter =
   | "active"
   | "all"
@@ -574,9 +575,12 @@ export interface GraphRagHealth {
       edges: number;
       node_embeddings: number;
       edge_embeddings: number;
+      stale_node_embeddings?: number;
+      stale_edge_embeddings?: number;
       import_jobs: number;
     };
   };
+  embedding?: Record<string, unknown>;
   message: string;
 }
 
@@ -626,6 +630,22 @@ export interface GraphNodeResponse {
   node: GraphNode;
 }
 
+export interface GraphEdgeResponse {
+  ok: boolean;
+  edge: GraphEdge;
+  source_node: GraphNode | null;
+  target_node: GraphNode | null;
+  embeddings: Array<{
+    embedding_id: string;
+    edge_id: string;
+    model_id: string;
+    dimension: number;
+    status: string;
+    created_at: string;
+    updated_at: string;
+  }>;
+}
+
 export interface GraphNodeNeighborsResponse {
   ok: boolean;
   center: GraphNode;
@@ -640,6 +660,62 @@ export interface GraphNodeNeighborsResponse {
   limit: number;
   offset: number;
   has_more: boolean;
+}
+
+export interface GraphSearchHit {
+  hit_type: "node" | "edge";
+  score: number;
+  node_id?: string;
+  edge_id?: string;
+  node?: GraphNode;
+  edge?: GraphEdge;
+  embedding_id: string;
+  model_id: string;
+  dimension: number;
+}
+
+export interface GraphSearchResponse {
+  ok: boolean;
+  query: string;
+  mode: string;
+  retriever_id: "graph_vector_retriever" | string;
+  top_k: number;
+  embedding_model?: string;
+  hits: GraphSearchHit[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  subgraph: {
+    nodes: GraphNode[];
+    edges: GraphEdge[];
+    count: {
+      nodes: number;
+      edges: number;
+    };
+  };
+  debug?: Record<string, unknown>;
+  code?: string;
+  message?: string;
+}
+
+export interface GraphEmbeddingReindexResponse {
+  ok: boolean;
+  scope?: string;
+  model_id?: string;
+  processed?: {
+    nodes: number;
+    edges: number;
+  };
+  records?: {
+    nodes: Array<Record<string, unknown>>;
+    edges: Array<Record<string, unknown>>;
+  };
+  failures?: Array<{
+    target_type: string;
+    target_id: string;
+    message: string;
+  }>;
+  code?: string;
+  message?: string;
 }
 
 export interface StructuredGraphImportPayload {

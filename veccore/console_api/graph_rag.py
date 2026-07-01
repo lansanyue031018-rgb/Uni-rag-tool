@@ -42,6 +42,18 @@ class CsvGraphImportBody(BaseModel):
     edges_csv: str = ""
 
 
+class GraphSearchBody(BaseModel):
+    query: str
+    top_k: int = Field(default=5, ge=1, le=20)
+    retriever_id: str = "graph_vector_retriever"
+    debug: bool = True
+
+
+class GraphEmbeddingReindexBody(BaseModel):
+    scope: str = "stale"
+    limit: int | None = Field(default=None, ge=1, le=1000)
+
+
 def create_graph_rag_router(
     service_factory: Callable[[], GraphRagService] = build_default_graph_rag_service,
     *,
@@ -94,6 +106,46 @@ def create_graph_rag_router(
     @router.get("/graph-rag/edges")
     async def graph_rag_edges(limit: int = 50, offset: int = 0) -> dict[str, object]:
         return service_factory().list_edges(limit=limit, offset=offset)
+
+    @router.get("/graph-rag/edges/{edge_id}")
+    async def graph_rag_edge(edge_id: str) -> dict[str, object]:
+        detail = service_factory().get_edge_detail(edge_id)
+        if detail is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_EDGE_NOT_FOUND",
+                    "message": f"Graph edge '{edge_id}' was not found.",
+                },
+            )
+        return detail
+
+    @router.post("/graph-rag/embeddings/reindex")
+    async def graph_rag_reindex_embeddings(
+        body: GraphEmbeddingReindexBody,
+    ) -> dict[str, object]:
+        result = service_factory().reindex_embeddings(
+            scope=body.scope,
+            limit=body.limit,
+        )
+        if not result.get("ok") and result.get("code") == "INVALID_GRAPH_REINDEX_SCOPE":
+            raise HTTPException(status_code=400, detail=result)
+        return result
+
+    @router.post("/graph-rag/search")
+    async def graph_rag_search(body: GraphSearchBody) -> dict[str, object]:
+        result = service_factory().search(
+            query=body.query,
+            top_k=body.top_k,
+            retriever_id=body.retriever_id,
+            debug=body.debug,
+        )
+        if not result.get("ok") and result.get("code") in {
+            "EMPTY_GRAPH_QUERY",
+            "INVALID_GRAPH_RETRIEVER",
+        }:
+            raise HTTPException(status_code=400, detail=result)
+        return result
 
     @router.post("/graph-rag/import/structured")
     async def graph_rag_import_structured(

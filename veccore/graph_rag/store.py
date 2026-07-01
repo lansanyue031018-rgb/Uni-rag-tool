@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
+import struct
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from uuid import uuid4
+
+from veccore.vectorstores.sqlite_blob import content_hash
 
 
 def utc_now() -> str:
@@ -23,6 +27,28 @@ def _json_load(value: str | None) -> dict[str, Any]:
         return {}
     loaded = json.loads(value)
     return loaded if isinstance(loaded, dict) else {}
+
+
+def _pack_vector(vector: Iterable[float]) -> bytes:
+    values = [float(value) for value in vector]
+    return struct.pack(f"<{len(values)}f", *values)
+
+
+def _unpack_vector(blob: bytes, dimension: int) -> list[float]:
+    if dimension <= 0:
+        return []
+    return list(struct.unpack(f"<{dimension}f", blob))
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    if len(a) != len(b) or not a:
+        return 0.0
+    dot = sum(left * right for left, right in zip(a, b))
+    left_norm = math.sqrt(sum(value * value for value in a))
+    right_norm = math.sqrt(sum(value * value for value in b))
+    if left_norm == 0.0 or right_norm == 0.0:
+        return 0.0
+    return dot / (left_norm * right_norm)
 
 
 class SQLiteGraphRagStore:
@@ -109,16 +135,36 @@ class SQLiteGraphRagStore:
             );
             """
         )
+        self._conn.executescript(
+            """
+            CREATE INDEX IF NOT EXISTS idx_graph_node_embeddings_node_model
+                ON graph_node_embeddings(node_id, model_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_node_embeddings_status
+                ON graph_node_embeddings(status);
+            CREATE INDEX IF NOT EXISTS idx_graph_edge_embeddings_edge_model
+                ON graph_edge_embeddings(edge_id, model_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_edge_embeddings_status
+                ON graph_edge_embeddings(status);
+            CREATE INDEX IF NOT EXISTS idx_graph_retrieval_logs_created_at
+                ON graph_retrieval_logs(created_at);
+            """
+        )
         self._conn.commit()
 
     def health(self) -> dict[str, Any]:
         nodes = self._conn.execute("SELECT COUNT(*) FROM graph_nodes").fetchone()[0]
         edges = self._conn.execute("SELECT COUNT(*) FROM graph_edges").fetchone()[0]
         node_embeddings = self._conn.execute(
-            "SELECT COUNT(*) FROM graph_node_embeddings"
+            "SELECT COUNT(*) FROM graph_node_embeddings WHERE status = 'embedded'"
         ).fetchone()[0]
         edge_embeddings = self._conn.execute(
-            "SELECT COUNT(*) FROM graph_edge_embeddings"
+            "SELECT COUNT(*) FROM graph_edge_embeddings WHERE status = 'embedded'"
+        ).fetchone()[0]
+        stale_node_embeddings = self._conn.execute(
+            "SELECT COUNT(*) FROM graph_node_embeddings WHERE status = 'stale'"
+        ).fetchone()[0]
+        stale_edge_embeddings = self._conn.execute(
+            "SELECT COUNT(*) FROM graph_edge_embeddings WHERE status = 'stale'"
         ).fetchone()[0]
         jobs = self._conn.execute("SELECT COUNT(*) FROM graph_import_jobs").fetchone()[0]
         return {
@@ -130,6 +176,8 @@ class SQLiteGraphRagStore:
                 "edges": edges,
                 "node_embeddings": node_embeddings,
                 "edge_embeddings": edge_embeddings,
+                "stale_node_embeddings": stale_node_embeddings,
+                "stale_edge_embeddings": stale_edge_embeddings,
                 "import_jobs": jobs,
             },
         }
@@ -237,6 +285,14 @@ class SQLiteGraphRagStore:
                 now,
             ),
         )
+        self._conn.execute(
+            """
+            UPDATE graph_node_embeddings
+            SET status = 'stale', updated_at = ?
+            WHERE node_id = ? AND status = 'embedded'
+            """,
+            (now, node_id),
+        )
         return self.get_node(node_id)
 
     def _upsert_edge(self, edge: dict[str, Any], source: str, now: str) -> dict[str, Any]:
@@ -280,6 +336,14 @@ class SQLiteGraphRagStore:
                 now,
             ),
         )
+        self._conn.execute(
+            """
+            UPDATE graph_edge_embeddings
+            SET status = 'stale', updated_at = ?
+            WHERE edge_id = ? AND status = 'embedded'
+            """,
+            (now, edge_id),
+        )
         return self.get_edge(edge_id)
 
     def get_node(self, node_id: str) -> dict[str, Any] | None:
@@ -295,6 +359,18 @@ class SQLiteGraphRagStore:
             (edge_id,),
         ).fetchone()
         return self._edge_from_row(row) if row else None
+
+    def get_edge_detail(self, edge_id: str) -> dict[str, Any] | None:
+        edge = self.get_edge(edge_id)
+        if edge is None:
+            return None
+        return {
+            "ok": True,
+            "edge": edge,
+            "source_node": self.get_node(str(edge["source_node_id"])),
+            "target_node": self.get_node(str(edge["target_node_id"])),
+            "embeddings": self.list_edge_embeddings(edge_id=edge_id),
+        }
 
     def get_node_neighbors(
         self,
@@ -388,6 +464,361 @@ class SQLiteGraphRagStore:
             "has_more": len(rows) > limit,
         }
 
+    def list_nodes_for_embedding(
+        self,
+        *,
+        model_id: str,
+        scope: str = "stale",
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        clause = ""
+        params: list[Any] = [model_id]
+        if scope in {"stale", "model_mismatch"}:
+            clause = """
+            WHERE NOT EXISTS (
+                SELECT 1 FROM graph_node_embeddings
+                WHERE graph_node_embeddings.node_id = graph_nodes.node_id
+                    AND graph_node_embeddings.model_id = ?
+                    AND graph_node_embeddings.status = 'embedded'
+            )
+            OR EXISTS (
+                SELECT 1 FROM graph_node_embeddings
+                WHERE graph_node_embeddings.node_id = graph_nodes.node_id
+                    AND graph_node_embeddings.status = 'stale'
+            )
+            """
+        else:
+            params = []
+        limit_clause = ""
+        if limit is not None:
+            limit_clause = "LIMIT ?"
+            params.append(max(1, min(int(limit), 1000)))
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM graph_nodes
+            {clause}
+            ORDER BY updated_at DESC, node_id ASC
+            {limit_clause}
+            """,
+            params,
+        ).fetchall()
+        return [self._node_from_row(row) for row in rows]
+
+    def list_edges_for_embedding(
+        self,
+        *,
+        model_id: str,
+        scope: str = "stale",
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        clause = ""
+        params: list[Any] = [model_id]
+        if scope in {"stale", "model_mismatch"}:
+            clause = """
+            WHERE NOT EXISTS (
+                SELECT 1 FROM graph_edge_embeddings
+                WHERE graph_edge_embeddings.edge_id = graph_edges.edge_id
+                    AND graph_edge_embeddings.model_id = ?
+                    AND graph_edge_embeddings.status = 'embedded'
+            )
+            OR EXISTS (
+                SELECT 1 FROM graph_edge_embeddings
+                WHERE graph_edge_embeddings.edge_id = graph_edges.edge_id
+                    AND graph_edge_embeddings.status = 'stale'
+            )
+            """
+        else:
+            params = []
+        limit_clause = ""
+        if limit is not None:
+            limit_clause = "LIMIT ?"
+            params.append(max(1, min(int(limit), 1000)))
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM graph_edges
+            {clause}
+            ORDER BY updated_at DESC, edge_id ASC
+            {limit_clause}
+            """,
+            params,
+        ).fetchall()
+        return [self._edge_from_row(row) for row in rows]
+
+    def upsert_node_embedding(
+        self,
+        *,
+        node_id: str,
+        embedding_id: str,
+        model_id: str,
+        vector: list[float],
+    ) -> dict[str, Any]:
+        now = utc_now()
+        dimension = len(vector)
+        stored_id = self._graph_embedding_id(
+            prefix="graph_node_embedding",
+            natural_id=node_id,
+            model_id=model_id,
+            upstream_embedding_id=embedding_id,
+        )
+        with self._conn:
+            self._conn.execute(
+                """
+                DELETE FROM graph_node_embeddings
+                WHERE node_id = ? AND model_id = ?
+                """,
+                (node_id, model_id),
+            )
+            self._conn.execute(
+                """
+                INSERT INTO graph_node_embeddings (
+                    embedding_id, node_id, model_id, dimension, vector,
+                    status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
+                """,
+                (
+                    stored_id,
+                    node_id,
+                    model_id,
+                    dimension,
+                    _pack_vector(vector),
+                    now,
+                    now,
+                ),
+            )
+        return {
+            "embedding_id": stored_id,
+            "node_id": node_id,
+            "model_id": model_id,
+            "dimension": dimension,
+            "status": "embedded",
+        }
+
+    def upsert_edge_embedding(
+        self,
+        *,
+        edge_id: str,
+        embedding_id: str,
+        model_id: str,
+        vector: list[float],
+    ) -> dict[str, Any]:
+        now = utc_now()
+        dimension = len(vector)
+        stored_id = self._graph_embedding_id(
+            prefix="graph_edge_embedding",
+            natural_id=edge_id,
+            model_id=model_id,
+            upstream_embedding_id=embedding_id,
+        )
+        with self._conn:
+            self._conn.execute(
+                """
+                DELETE FROM graph_edge_embeddings
+                WHERE edge_id = ? AND model_id = ?
+                """,
+                (edge_id, model_id),
+            )
+            self._conn.execute(
+                """
+                INSERT INTO graph_edge_embeddings (
+                    embedding_id, edge_id, model_id, dimension, vector,
+                    status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
+                """,
+                (
+                    stored_id,
+                    edge_id,
+                    model_id,
+                    dimension,
+                    _pack_vector(vector),
+                    now,
+                    now,
+                ),
+            )
+        return {
+            "embedding_id": stored_id,
+            "edge_id": edge_id,
+            "model_id": model_id,
+            "dimension": dimension,
+            "status": "embedded",
+        }
+
+    def list_node_embeddings(self, *, node_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT embedding_id, node_id, model_id, dimension, status, created_at, updated_at
+            FROM graph_node_embeddings
+            WHERE node_id = ?
+            ORDER BY updated_at DESC
+            """,
+            (node_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_edge_embeddings(self, *, edge_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT embedding_id, edge_id, model_id, dimension, status, created_at, updated_at
+            FROM graph_edge_embeddings
+            WHERE edge_id = ?
+            ORDER BY updated_at DESC
+            """,
+            (edge_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def search_node_embeddings(
+        self,
+        *,
+        query_vector: list[float],
+        model_id: str,
+        top_k: int,
+    ) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT
+                graph_node_embeddings.embedding_id,
+                graph_node_embeddings.model_id,
+                graph_node_embeddings.dimension,
+                graph_node_embeddings.vector,
+                graph_nodes.*
+            FROM graph_node_embeddings
+            JOIN graph_nodes ON graph_nodes.node_id = graph_node_embeddings.node_id
+            WHERE graph_node_embeddings.model_id = ?
+                AND graph_node_embeddings.status = 'embedded'
+            """,
+            (model_id,),
+        ).fetchall()
+        hits: list[dict[str, Any]] = []
+        for row in rows:
+            node = self._node_from_row(row)
+            score = _cosine(
+                query_vector,
+                _unpack_vector(row["vector"], int(row["dimension"])),
+            )
+            hits.append(
+                {
+                    "hit_type": "node",
+                    "score": score,
+                    "node_id": node["node_id"],
+                    "node": node,
+                    "embedding_id": row["embedding_id"],
+                    "model_id": row["model_id"],
+                    "dimension": row["dimension"],
+                }
+            )
+        return sorted(hits, key=lambda hit: hit["score"], reverse=True)[:top_k]
+
+    def search_edge_embeddings(
+        self,
+        *,
+        query_vector: list[float],
+        model_id: str,
+        top_k: int,
+    ) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT
+                graph_edge_embeddings.embedding_id,
+                graph_edge_embeddings.model_id,
+                graph_edge_embeddings.dimension,
+                graph_edge_embeddings.vector,
+                graph_edges.*
+            FROM graph_edge_embeddings
+            JOIN graph_edges ON graph_edges.edge_id = graph_edge_embeddings.edge_id
+            WHERE graph_edge_embeddings.model_id = ?
+                AND graph_edge_embeddings.status = 'embedded'
+            """,
+            (model_id,),
+        ).fetchall()
+        hits: list[dict[str, Any]] = []
+        for row in rows:
+            edge = self._edge_from_row(row)
+            score = _cosine(
+                query_vector,
+                _unpack_vector(row["vector"], int(row["dimension"])),
+            )
+            hits.append(
+                {
+                    "hit_type": "edge",
+                    "score": score,
+                    "edge_id": edge["edge_id"],
+                    "edge": edge,
+                    "embedding_id": row["embedding_id"],
+                    "model_id": row["model_id"],
+                    "dimension": row["dimension"],
+                }
+            )
+        return sorted(hits, key=lambda hit: hit["score"], reverse=True)[:top_k]
+
+    def one_hop_subgraph(
+        self,
+        *,
+        node_ids: set[str],
+        edge_ids: set[str],
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        collected_node_ids = set(node_ids)
+        collected_edge_ids = set(edge_ids)
+        for edge_id in list(edge_ids):
+            edge = self.get_edge(edge_id)
+            if edge is None:
+                continue
+            collected_node_ids.add(str(edge["source_node_id"]))
+            collected_node_ids.add(str(edge["target_node_id"]))
+
+        for node_id in list(collected_node_ids):
+            neighbors = self.get_node_neighbors(node_id, limit=limit)
+            if neighbors is None:
+                continue
+            for edge in [*neighbors["incoming_edges"], *neighbors["outgoing_edges"]]:
+                collected_edge_ids.add(str(edge["edge_id"]))
+                collected_node_ids.add(str(edge["source_node_id"]))
+                collected_node_ids.add(str(edge["target_node_id"]))
+
+        nodes = [
+            node
+            for node in (self.get_node(node_id) for node_id in sorted(collected_node_ids))
+            if node is not None
+        ][:limit]
+        visible_node_ids = {str(node["node_id"]) for node in nodes}
+        edges = [
+            edge
+            for edge in (self.get_edge(edge_id) for edge_id in sorted(collected_edge_ids))
+            if edge is not None
+            and str(edge["source_node_id"]) in visible_node_ids
+            and str(edge["target_node_id"]) in visible_node_ids
+        ][:limit]
+        return {
+            "nodes": nodes,
+            "edges": edges,
+            "count": {"nodes": len(nodes), "edges": len(edges)},
+        }
+
+    def log_graph_retrieval(
+        self,
+        *,
+        query: str,
+        retriever_id: str,
+        result: dict[str, Any],
+    ) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO graph_retrieval_logs
+            (retrieval_id, query, retriever_id, result_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                f"graph_retrieval_{uuid4().hex}",
+                query,
+                retriever_id,
+                json.dumps(result, ensure_ascii=False, sort_keys=True),
+                utc_now(),
+            ),
+        )
+        self._conn.commit()
+
     def get_import_job(self, job_id: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM graph_import_jobs WHERE job_id = ?",
@@ -430,3 +861,14 @@ class SQLiteGraphRagStore:
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
+
+    def _graph_embedding_id(
+        self,
+        *,
+        prefix: str,
+        natural_id: str,
+        model_id: str,
+        upstream_embedding_id: str,
+    ) -> str:
+        digest = content_hash(f"{natural_id}:{model_id}:{upstream_embedding_id}")[:16]
+        return f"{prefix}_{digest}"

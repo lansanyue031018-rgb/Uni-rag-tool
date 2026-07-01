@@ -7,6 +7,7 @@ import {
   fetchAuditLogs,
   fetchConsoleHealth,
   fetchGraphEdges,
+  fetchGraphEdge,
   fetchGraphNode,
   fetchGraphNodeNeighbors,
   fetchGraphNodes,
@@ -20,6 +21,8 @@ import {
   fetchVisualizationGraph,
   importCsvGraph,
   importStructuredGraph,
+  reindexGraphEmbeddings,
+  searchGraphRag,
   updateActiveStageModule,
   updateActivePipeline,
   updateRuntimeConfig,
@@ -28,8 +31,11 @@ import type {
   InterfaceConnector,
   ModuleInfo,
   ModuleStatus,
+  GraphEdge,
+  GraphEdgeResponse,
   GraphNode,
   GraphNodeNeighborsResponse,
+  GraphSearchResponse,
   PipelineProfile,
   PipelineStageModule,
   RuntimeConfigField,
@@ -58,6 +64,11 @@ type ModuleCard = ModuleInfo & {
   selected: boolean;
 };
 
+type GraphCanvasNode = GraphNode & {
+  x: number;
+  y: number;
+};
+
 const consoleStore = useConsoleStore();
 const activeSection = ref<SectionId>("overview");
 const selectedConfigModule = ref<ModuleInfo | null>(null);
@@ -77,8 +88,18 @@ const graphEdgesCsvDraft = ref(sampleEdgesCsv);
 const graphCsvImportMessage = ref("");
 const graphCsvImportErrors = ref<Array<{ line: number; field: string; message: string }>>([]);
 const selectedGraphNode = ref<GraphNode | null>(null);
+const selectedGraphEdge = ref<GraphEdgeResponse | null>(null);
 const selectedGraphNeighbors = ref<GraphNodeNeighborsResponse | null>(null);
 const graphBrowseMessage = ref("");
+const graphSearchQuery = ref("Graph RAG");
+const graphSearchTopK = ref(5);
+const graphSearchResult = ref<GraphSearchResponse | null>(null);
+const graphSearchMessage = ref("");
+const graphReindexScope = ref<"stale" | "model_mismatch" | "all">("all");
+const graphReindexMessage = ref("");
+const graphCanvasScale = ref(1);
+const graphCanvasOffset = ref({ x: 0, y: 0 });
+const graphDragStart = ref<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
 const graphImportDraft = ref(`{
   "source": "manual-structured-import",
   "nodes": [
@@ -269,6 +290,50 @@ const activePipelineId = computed(
 );
 
 const isGraphPipeline = computed(() => activePipelineId.value === "graph_rag");
+
+const graphCanvasNodes = computed<GraphCanvasNode[]>(() => {
+  const sourceNodes =
+    graphSearchResult.value?.subgraph?.nodes ??
+    (selectedGraphNeighbors.value
+      ? [
+          ...(selectedGraphNode.value ? [selectedGraphNode.value] : []),
+          ...(selectedGraphNeighbors.value?.neighbor_nodes ?? []),
+        ]
+      : graphNodesQuery.data.value?.nodes ?? []);
+  const deduped = Array.from(
+    new Map(sourceNodes.map((node) => [node.node_id, node])).values(),
+  );
+  const centerX = 360;
+  const centerY = 220;
+  const radius = Math.max(120, Math.min(260, deduped.length * 34));
+  return deduped.map((node, index) => {
+    if (selectedGraphNode.value?.node_id === node.node_id) {
+      return { ...node, x: centerX, y: centerY };
+    }
+    const angle = (Math.PI * 2 * index) / Math.max(1, deduped.length);
+    return {
+      ...node,
+      x: centerX + Math.cos(angle) * radius,
+      y: centerY + Math.sin(angle) * radius,
+    };
+  });
+});
+
+const graphCanvasEdges = computed<GraphEdge[]>(() => {
+  const sourceEdges =
+    graphSearchResult.value?.subgraph?.edges ??
+    (selectedGraphNeighbors.value
+      ? [
+          ...(selectedGraphNeighbors.value?.incoming_edges ?? []),
+          ...(selectedGraphNeighbors.value?.outgoing_edges ?? []),
+        ]
+      : graphEdgesQuery.data.value?.edges ?? []);
+  return Array.from(new Map(sourceEdges.map((edge) => [edge.edge_id, edge])).values());
+});
+
+const graphCanvasNodeMap = computed(() =>
+  new Map(graphCanvasNodes.value.map((node) => [node.node_id, node])),
+);
 
 function categoryForStage(stageId: string): string {
   if (stageId === "segmentation") {
@@ -503,6 +568,47 @@ async function refreshGraphViews(): Promise<void> {
   }
 }
 
+async function reindexGraph(): Promise<void> {
+  graphReindexMessage.value = "";
+  const result = await reindexGraphEmbeddings(
+    runtimeConfig.apiBaseUrl,
+    graphReindexScope.value,
+  );
+  if (!result.ok) {
+    graphReindexMessage.value = result.message ?? result.code ?? "图嵌入（Graph embedding）失败。";
+    return;
+  }
+  graphReindexMessage.value =
+    `图嵌入完成：节点 ${result.processed?.nodes ?? 0}，边 ${result.processed?.edges ?? 0}。`;
+  await graphHealthQuery.refetch();
+}
+
+async function searchGraph(): Promise<void> {
+  graphSearchMessage.value = "";
+  const query = graphSearchQuery.value.trim();
+  if (!query) {
+    graphSearchMessage.value = "请输入图检索问题。";
+    return;
+  }
+  const result = await searchGraphRag(
+    runtimeConfig.apiBaseUrl,
+    query,
+    graphSearchTopK.value,
+    true,
+  );
+  if (!result.ok) {
+    graphSearchResult.value = null;
+    graphSearchMessage.value =
+      result.message ?? result.code ?? "图检索失败，请先生成节点/边 embedding。";
+    return;
+  }
+  graphSearchResult.value = result;
+  selectedGraphNode.value = result.nodes[0] ?? selectedGraphNode.value;
+  selectedGraphEdge.value = null;
+  graphSearchMessage.value =
+    `图检索完成：命中 ${result.hits.length} 条，子图节点 ${result.subgraph.count.nodes}，边 ${result.subgraph.count.edges}。`;
+}
+
 async function submitCsvGraphImport(): Promise<void> {
   graphCsvImportMessage.value = "";
   graphCsvImportErrors.value = [];
@@ -524,6 +630,7 @@ async function submitCsvGraphImport(): Promise<void> {
 
 async function selectGraphNode(nodeId: string): Promise<void> {
   graphBrowseMessage.value = "";
+  selectedGraphEdge.value = null;
   try {
     const [nodeResult, neighborsResult] = await Promise.all([
       fetchGraphNode(runtimeConfig.apiBaseUrl, nodeId),
@@ -537,6 +644,57 @@ async function selectGraphNode(nodeId: string): Promise<void> {
     graphBrowseMessage.value =
       error instanceof Error ? error.message : "加载图节点失败。";
   }
+}
+
+async function selectGraphEdge(edgeId: string): Promise<void> {
+  graphBrowseMessage.value = "";
+  try {
+    selectedGraphEdge.value = await fetchGraphEdge(runtimeConfig.apiBaseUrl, edgeId);
+  } catch (error) {
+    selectedGraphEdge.value = null;
+    graphBrowseMessage.value =
+      error instanceof Error ? error.message : "加载图边详情失败。";
+  }
+}
+
+function graphNodeById(nodeId: string): GraphCanvasNode | undefined {
+  return graphCanvasNodeMap.value.get(nodeId);
+}
+
+function graphCanvasTransform(): string {
+  return `translate(${graphCanvasOffset.value.x} ${graphCanvasOffset.value.y}) scale(${graphCanvasScale.value})`;
+}
+
+function zoomGraphCanvas(delta: number): void {
+  graphCanvasScale.value = Math.max(0.55, Math.min(2.4, graphCanvasScale.value + delta));
+}
+
+function resetGraphCanvas(): void {
+  graphCanvasScale.value = 1;
+  graphCanvasOffset.value = { x: 0, y: 0 };
+}
+
+function startGraphDrag(event: MouseEvent): void {
+  graphDragStart.value = {
+    x: event.clientX,
+    y: event.clientY,
+    offsetX: graphCanvasOffset.value.x,
+    offsetY: graphCanvasOffset.value.y,
+  };
+}
+
+function moveGraphDrag(event: MouseEvent): void {
+  if (!graphDragStart.value) {
+    return;
+  }
+  graphCanvasOffset.value = {
+    x: graphDragStart.value.offsetX + event.clientX - graphDragStart.value.x,
+    y: graphDragStart.value.offsetY + event.clientY - graphDragStart.value.y,
+  };
+}
+
+function stopGraphDrag(): void {
+  graphDragStart.value = null;
 }
 
 async function submitStructuredGraphImport(): Promise<void> {
@@ -947,6 +1105,95 @@ async function submitStructuredGraphImport(): Promise<void> {
           </div>
 
           <div
+            v-else-if="ragSection === 'search'"
+            class="memory-map-grid"
+          >
+            <article class="memory-map-card">
+              <span>图检索（Graph retrieval）</span>
+              <strong>query -> embedding -> node/edge vector search -> one-hop subgraph</strong>
+              <label class="graph-csv-field">
+                <span>检索问题</span>
+                <input v-model="graphSearchQuery" aria-label="Graph RAG 检索问题" />
+              </label>
+              <label class="graph-csv-field">
+                <span>Top K</span>
+                <input v-model.number="graphSearchTopK" type="number" min="1" max="20" />
+              </label>
+              <div class="panel-actions">
+                <ElButton type="primary" @click="searchGraph">
+                  执行图检索
+                </ElButton>
+                <span>{{ graphSearchMessage }}</span>
+              </div>
+              <p class="empty-state">
+                如果提示未配置 embedding，请先在系统总览配置 VECCORE_EMBEDDING_*，并在“重建索引”页生成图嵌入。
+              </p>
+            </article>
+
+            <article class="memory-map-card">
+              <span>命中结果（Hits）</span>
+              <strong>{{ graphSearchResult?.hits.length ?? 0 }} 条命中</strong>
+              <div class="chunk-list">
+                <button
+                  v-for="hit in graphSearchResult?.hits ?? []"
+                  :key="hit.embedding_id"
+                  type="button"
+                  @click="hit.hit_type === 'node' && hit.node_id ? selectGraphNode(hit.node_id) : hit.edge_id ? selectGraphEdge(hit.edge_id) : undefined"
+                >
+                  <span>{{ hit.hit_type }} / score {{ hit.score.toFixed(3) }}</span>
+                  <strong>
+                    {{ hit.node?.name ?? hit.edge?.relation_type ?? hit.embedding_id }}
+                  </strong>
+                  <small>
+                    {{ hit.node_id ?? hit.edge_id }} / {{ hit.model_id }} / {{ hit.dimension }}d
+                  </small>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div
+            v-else-if="ragSection === 'reindex'"
+            class="memory-map-grid"
+          >
+            <article class="memory-map-card">
+              <span>图嵌入（Graph embedding）</span>
+              <strong>节点/边 embedding 入库</strong>
+              <p>
+                Graph RAG 会把节点和边分别写入 graph_node_embeddings 与 graph_edge_embeddings，
+                不会混用普通 RAG 的 chunk embeddings。
+              </p>
+              <label class="graph-csv-field">
+                <span>范围（scope）</span>
+                <select v-model="graphReindexScope" aria-label="Graph RAG 图嵌入范围">
+                  <option value="stale">仅 stale / missing</option>
+                  <option value="model_mismatch">当前模型缺失</option>
+                  <option value="all">全部节点和边</option>
+                </select>
+              </label>
+              <div class="panel-actions">
+                <ElButton type="primary" @click="reindexGraph">
+                  生成图嵌入
+                </ElButton>
+                <span>{{ graphReindexMessage }}</span>
+              </div>
+            </article>
+
+            <article class="memory-map-card">
+              <span>索引状态（Index status）</span>
+              <strong>
+                {{ graphHealthQuery.data.value?.store?.counts?.node_embeddings ?? 0 }} 节点向量 /
+                {{ graphHealthQuery.data.value?.store?.counts?.edge_embeddings ?? 0 }} 边向量
+              </strong>
+              <div class="connector-meta">
+                <span>stale nodes：{{ graphHealthQuery.data.value?.store?.counts?.stale_node_embeddings ?? 0 }}</span>
+                <span>stale edges：{{ graphHealthQuery.data.value?.store?.counts?.stale_edge_embeddings ?? 0 }}</span>
+                <span>embedding：{{ graphHealthQuery.data.value?.modules?.embedding?.status ?? "unconfigured" }}</span>
+              </div>
+            </article>
+          </div>
+
+          <div
             v-else-if="ragSection === 'chunks'"
             class="memory-map-grid"
           >
@@ -1273,6 +1520,92 @@ async function submitStructuredGraphImport(): Promise<void> {
                   </text>
                 </g>
               </svg>
+            </article>
+          </div>
+
+          <div class="memory-map-grid">
+            <article class="memory-map-card graph-canvas-card">
+              <span>图谱画布（Graph canvas）</span>
+              <strong>{{ graphCanvasNodes.length }} 个节点 / {{ graphCanvasEdges.length }} 条边</strong>
+              <p>
+                支持缩放、拖拽、节点点击和边点击。当前使用内置 SVG 画布实现，未新增 G6 依赖。
+              </p>
+              <div class="graph-canvas-toolbar">
+                <button type="button" @click="zoomGraphCanvas(0.15)">放大</button>
+                <button type="button" @click="zoomGraphCanvas(-0.15)">缩小</button>
+                <button type="button" @click="resetGraphCanvas">重置</button>
+              </div>
+              <svg
+                class="graph-neighbor-svg graph-canvas-svg"
+                viewBox="0 0 720 440"
+                role="img"
+                aria-label="Graph RAG graph canvas"
+                @mousedown="startGraphDrag"
+                @mousemove="moveGraphDrag"
+                @mouseup="stopGraphDrag"
+                @mouseleave="stopGraphDrag"
+              >
+                <g :transform="graphCanvasTransform()">
+                  <g
+                    v-for="edge in graphCanvasEdges"
+                    :key="edge.edge_id"
+                    class="graph-edge-group"
+                    @click.stop="selectGraphEdge(edge.edge_id)"
+                  >
+                    <line
+                      v-if="graphNodeById(edge.source_node_id) && graphNodeById(edge.target_node_id)"
+                      :x1="graphNodeById(edge.source_node_id)?.x"
+                      :y1="graphNodeById(edge.source_node_id)?.y"
+                      :x2="graphNodeById(edge.target_node_id)?.x"
+                      :y2="graphNodeById(edge.target_node_id)?.y"
+                    />
+                    <text
+                      v-if="graphNodeById(edge.source_node_id) && graphNodeById(edge.target_node_id)"
+                      :x="((graphNodeById(edge.source_node_id)?.x ?? 0) + (graphNodeById(edge.target_node_id)?.x ?? 0)) / 2"
+                      :y="((graphNodeById(edge.source_node_id)?.y ?? 0) + (graphNodeById(edge.target_node_id)?.y ?? 0)) / 2"
+                      text-anchor="middle"
+                    >
+                      {{ edge.relation_type }}
+                    </text>
+                  </g>
+                  <g
+                    v-for="node in graphCanvasNodes"
+                    :key="node.node_id"
+                    class="graph-node-group"
+                    :class="{ active: selectedGraphNode?.node_id === node.node_id }"
+                    @click.stop="selectGraphNode(node.node_id)"
+                  >
+                    <circle :cx="node.x" :cy="node.y" r="30" />
+                    <text :x="node.x" :y="node.y + 4" text-anchor="middle">
+                      {{ node.name }}
+                    </text>
+                  </g>
+                </g>
+              </svg>
+              <p v-if="graphCanvasNodes.length === 0" class="empty-state">
+                暂无图数据。请先导入结构化表，并生成图嵌入。
+              </p>
+            </article>
+
+            <article class="memory-map-card">
+              <span>边详情（Edge detail）</span>
+              <strong>{{ selectedGraphEdge?.edge.relation_type ?? "请选择一条边" }}</strong>
+              <template v-if="selectedGraphEdge">
+                <p>
+                  {{ selectedGraphEdge.edge.source_node_id }} -> {{ selectedGraphEdge.edge.target_node_id }}
+                </p>
+                <div class="connector-meta">
+                  <span>edge_id：{{ selectedGraphEdge.edge.edge_id }}</span>
+                  <span>evidence：{{ selectedGraphEdge.edge.evidence ?? "无" }}</span>
+                  <span>confidence：{{ selectedGraphEdge.edge.confidence ?? "未设置" }}</span>
+                  <span>source：{{ selectedGraphEdge.edge.source ?? "unknown_source" }}</span>
+                  <span>properties：{{ JSON.stringify(selectedGraphEdge.edge.properties) }}</span>
+                  <span>embeddings：{{ selectedGraphEdge.embeddings.length }}</span>
+                </div>
+              </template>
+              <p v-else>
+                点击图谱画布中的边，或在 Graph RAG 管理页选择边，即可查看详情。
+              </p>
             </article>
           </div>
 

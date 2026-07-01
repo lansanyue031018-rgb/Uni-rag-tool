@@ -34,11 +34,7 @@ class PipelineIngestBody(BaseModel):
 class PipelineSearchBody(BaseModel):
     query: str
     top_k: int = Field(default=5, ge=1, le=20)
-    retriever_id: Literal[
-        "semantic_search",
-        "fallback_keyword_only",
-        "hybrid_search",
-    ] = "semantic_search"
+    retriever_id: str = "semantic_search"
     debug: bool = True
     node_id: str | None = None
 

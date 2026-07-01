@@ -6,7 +6,14 @@ import csv
 import io
 import json
 from functools import lru_cache
-from typing import Any
+from typing import Any, Protocol
+
+from veccore.embedding.openai_compatible import (
+    EmbeddingConfigurationError,
+    EmbeddingVector,
+    OpenAICompatibleEmbedder,
+)
+from veccore.rag.config import RagRuntimeConfig
 
 from .config import GraphRagRuntimeConfig
 from .store import SQLiteGraphRagStore
@@ -28,14 +35,32 @@ def _csv_error(line: int, field: str, message: str) -> dict[str, Any]:
 
 
 class GraphRagService:
-    def __init__(self, store: SQLiteGraphRagStore) -> None:
+    def __init__(
+        self,
+        store: SQLiteGraphRagStore,
+        *,
+        embedder: "GraphEmbedder | None" = None,
+        embedding_config_error: str | None = None,
+    ) -> None:
         self.store = store
+        self.embedder = embedder
+        self.embedding_config_error = embedding_config_error
 
     def close(self) -> None:
         self.store.close()
 
     def health(self) -> dict[str, Any]:
         store_health = self.store.health()
+        embedding_health: dict[str, object]
+        if self.embedder is None:
+            embedding_health = {
+                "ok": False,
+                "status": "unconfigured",
+                "reason": self.embedding_config_error
+                or "embedding env vars are not fully configured",
+            }
+        else:
+            embedding_health = self.embedder.health()
         return {
             "status": "ok",
             "modules": {
@@ -58,17 +83,23 @@ class GraphRagService:
                 },
                 "retriever": {
                     "id": "graph_vector_retriever",
-                    "status": "coming_soon",
+                    "status": "experimental",
                 },
                 "view": {
                     "id": "graph_knowledge_view",
-                    "status": "coming_soon",
+                    "status": "experimental",
+                },
+                "embedding": {
+                    "id": "graph_node_edge_embedding",
+                    "status": "ready" if embedding_health.get("ok") else "unconfigured",
+                    "health": embedding_health,
                 },
             },
+            "embedding": embedding_health,
             "store": store_health,
             "message": (
-                "Graph RAG Phase 1 supports structured import only; "
-                "LLM extraction and graph vector retrieval are coming soon."
+                "Graph RAG supports structured import, node/edge graph embeddings, "
+                "graph vector retrieval, and one-hop visualization."
             ),
         }
 
@@ -162,6 +193,12 @@ class GraphRagService:
     def get_node(self, node_id: str) -> dict[str, Any] | None:
         return self.store.get_node(node_id)
 
+    def get_edge(self, edge_id: str) -> dict[str, Any] | None:
+        return self.store.get_edge(edge_id)
+
+    def get_edge_detail(self, edge_id: str) -> dict[str, Any] | None:
+        return self.store.get_edge_detail(edge_id)
+
     def get_node_neighbors(
         self,
         node_id: str,
@@ -170,6 +207,209 @@ class GraphRagService:
         offset: int = 0,
     ) -> dict[str, Any] | None:
         return self.store.get_node_neighbors(node_id, limit=limit, offset=offset)
+
+    def reindex_embeddings(
+        self,
+        *,
+        scope: str = "stale",
+        limit: int | None = None,
+        **_: Any,
+    ) -> dict[str, Any]:
+        clean_scope = scope.strip() or "stale"
+        if clean_scope not in {"stale", "model_mismatch", "all"}:
+            return {
+                "ok": False,
+                "code": "INVALID_GRAPH_REINDEX_SCOPE",
+                "message": "scope must be one of: stale, model_mismatch, all",
+            }
+        if self.embedder is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_EMBEDDING_UNCONFIGURED",
+                "message": self.embedding_config_error
+                or "embedding is not configured for Graph RAG",
+            }
+
+        model_id = self.embedder.model
+        nodes = self.store.list_nodes_for_embedding(
+            model_id=model_id,
+            scope=clean_scope,
+            limit=limit,
+        )
+        remaining_limit = None if limit is None else max(0, int(limit) - len(nodes))
+        edges = (
+            []
+            if remaining_limit == 0
+            else self.store.list_edges_for_embedding(
+                model_id=model_id,
+                scope=clean_scope,
+                limit=remaining_limit,
+            )
+        )
+
+        node_records: list[dict[str, Any]] = []
+        edge_records: list[dict[str, Any]] = []
+        failures: list[dict[str, str]] = []
+
+        for node in nodes:
+            try:
+                vector = self.embedder.embed([self.node_embedding_text(node)])[0]
+                node_records.append(
+                    self.store.upsert_node_embedding(
+                        node_id=str(node["node_id"]),
+                        embedding_id=vector.embedding_id,
+                        model_id=vector.model_id,
+                        vector=vector.vector,
+                    )
+                )
+            except Exception as exc:  # pragma: no cover - upstream errors vary
+                failures.append({"target_type": "node", "target_id": str(node["node_id"]), "message": str(exc)})
+
+        for edge in edges:
+            try:
+                vector = self.embedder.embed([self.edge_embedding_text(edge)])[0]
+                edge_records.append(
+                    self.store.upsert_edge_embedding(
+                        edge_id=str(edge["edge_id"]),
+                        embedding_id=vector.embedding_id,
+                        model_id=vector.model_id,
+                        vector=vector.vector,
+                    )
+                )
+            except Exception as exc:  # pragma: no cover - upstream errors vary
+                failures.append({"target_type": "edge", "target_id": str(edge["edge_id"]), "message": str(exc)})
+
+        return {
+            "ok": len(failures) == 0,
+            "scope": clean_scope,
+            "model_id": model_id,
+            "processed": {
+                "nodes": len(node_records),
+                "edges": len(edge_records),
+            },
+            "records": {
+                "nodes": node_records,
+                "edges": edge_records,
+            },
+            "failures": failures,
+            "message": (
+                "Graph node/edge embeddings have been refreshed."
+                if not failures
+                else "Graph embedding refresh completed with failures."
+            ),
+        }
+
+    def search(
+        self,
+        *,
+        query: str,
+        top_k: int = 5,
+        retriever_id: str = "graph_vector_retriever",
+        debug: bool = True,
+        **_: Any,
+    ) -> dict[str, Any]:
+        clean_query = query.strip()
+        if not clean_query:
+            return {
+                "ok": False,
+                "code": "EMPTY_GRAPH_QUERY",
+                "message": "query must be non-empty",
+            }
+        if retriever_id not in {"graph_vector_retriever", "graph_node_edge_browser"}:
+            return {
+                "ok": False,
+                "code": "INVALID_GRAPH_RETRIEVER",
+                "message": "Graph RAG search supports graph_vector_retriever.",
+            }
+        if self.embedder is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_EMBEDDING_UNCONFIGURED",
+                "query": clean_query,
+                "message": self.embedding_config_error
+                or "embedding is not configured for Graph RAG",
+            }
+
+        bounded_top_k = max(1, min(int(top_k), 20))
+        query_vector = self.embedder.embed([clean_query])[0]
+        node_hits = self.store.search_node_embeddings(
+            query_vector=query_vector.vector,
+            model_id=query_vector.model_id,
+            top_k=bounded_top_k,
+        )
+        edge_hits = self.store.search_edge_embeddings(
+            query_vector=query_vector.vector,
+            model_id=query_vector.model_id,
+            top_k=bounded_top_k,
+        )
+        hits = sorted([*node_hits, *edge_hits], key=lambda hit: hit["score"], reverse=True)[
+            :bounded_top_k
+        ]
+        hit_node_ids = {
+            str(hit["node_id"])
+            for hit in hits
+            if hit.get("hit_type") == "node" and hit.get("node_id")
+        }
+        hit_edge_ids = {
+            str(hit["edge_id"])
+            for hit in hits
+            if hit.get("hit_type") == "edge" and hit.get("edge_id")
+        }
+        subgraph = self.store.one_hop_subgraph(
+            node_ids=hit_node_ids,
+            edge_ids=hit_edge_ids,
+            limit=max(20, bounded_top_k * 6),
+        )
+        result = {
+            "ok": True,
+            "query": clean_query,
+            "mode": "graph_vector",
+            "retriever_id": "graph_vector_retriever",
+            "top_k": bounded_top_k,
+            "embedding_model": query_vector.model_id,
+            "hits": hits,
+            "nodes": subgraph["nodes"],
+            "edges": subgraph["edges"],
+            "subgraph": subgraph,
+            "debug": {
+                "node_hit_count": len(node_hits),
+                "edge_hit_count": len(edge_hits),
+                "returned_hit_count": len(hits),
+            }
+            if debug
+            else {},
+        }
+        self.store.log_graph_retrieval(
+            query=clean_query,
+            retriever_id="graph_vector_retriever",
+            result=result,
+        )
+        return result
+
+    def node_embedding_text(self, node: dict[str, Any]) -> str:
+        return "\n".join(
+            [
+                f"name: {node.get('name')}",
+                f"type: {node.get('type')}",
+                f"source: {node.get('source')}",
+                f"properties: {json.dumps(node.get('properties') or {}, ensure_ascii=False, sort_keys=True)}",
+            ]
+        )
+
+    def edge_embedding_text(self, edge: dict[str, Any]) -> str:
+        source_node = self.store.get_node(str(edge.get("source_node_id") or ""))
+        target_node = self.store.get_node(str(edge.get("target_node_id") or ""))
+        return "\n".join(
+            [
+                f"source_node: {source_node.get('name') if source_node else edge.get('source_node_id')}",
+                f"relation_type: {edge.get('relation_type')}",
+                f"target_node: {target_node.get('name') if target_node else edge.get('target_node_id')}",
+                f"evidence: {edge.get('evidence') or ''}",
+                f"confidence: {edge.get('confidence')}",
+                f"source: {edge.get('source')}",
+                f"properties: {json.dumps(edge.get('properties') or {}, ensure_ascii=False, sort_keys=True)}",
+            ]
+        )
 
     def _parse_nodes_csv(self, text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         rows, errors = self._read_csv_rows(text, CSV_NODE_FIELDS, "nodes_csv")
@@ -318,4 +558,36 @@ class GraphRagService:
 @lru_cache(maxsize=1)
 def build_default_graph_rag_service() -> GraphRagService:
     config = GraphRagRuntimeConfig.from_env()
-    return GraphRagService(SQLiteGraphRagStore(config.db_path))
+    rag_config = RagRuntimeConfig.from_env()
+    embedder: OpenAICompatibleEmbedder | None = None
+    embedding_config_error: str | None = None
+    if rag_config.has_embedding_config:
+        try:
+            embedder = OpenAICompatibleEmbedder(
+                api_base=rag_config.embedding_api_base or "",
+                api_key=rag_config.embedding_api_key or "",
+                model=rag_config.embedding_model or "",
+                timeout_seconds=rag_config.embedding_timeout_seconds,
+            )
+        except EmbeddingConfigurationError as exc:
+            embedding_config_error = str(exc)
+    else:
+        embedding_config_error = (
+            "VECCORE_EMBEDDING_API_BASE, VECCORE_EMBEDDING_API_KEY, "
+            "and VECCORE_EMBEDDING_MODEL are required for Graph RAG embeddings"
+        )
+    return GraphRagService(
+        SQLiteGraphRagStore(config.db_path),
+        embedder=embedder,
+        embedding_config_error=embedding_config_error,
+    )
+
+
+class GraphEmbedder(Protocol):
+    model: str
+
+    def health(self) -> dict[str, object]:
+        ...
+
+    def embed(self, texts: list[str]) -> list[EmbeddingVector]:
+        ...

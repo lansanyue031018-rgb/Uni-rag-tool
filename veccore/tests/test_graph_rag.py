@@ -31,6 +31,12 @@ class GraphRagApiTests(unittest.TestCase):
             SQLiteGraphRagStore(str(Path(tmpdir) / "graph-rag.db"))
         )
 
+    def build_embedded_graph_service(self, tmpdir: str) -> GraphRagService:
+        return GraphRagService(
+            SQLiteGraphRagStore(str(Path(tmpdir) / "graph-rag.db")),
+            embedder=FakeEmbedder(),
+        )
+
     def test_empty_graph_db_initializes_and_reports_health(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             service = self.build_graph_service(tmpdir)
@@ -43,6 +49,8 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(0, health["store"]["counts"]["nodes"])
                 self.assertEqual(0, health["store"]["counts"]["edges"])
                 self.assertEqual("coming_soon", health["modules"]["extractor"]["status"])
+                self.assertEqual("experimental", health["modules"]["retriever"]["status"])
+                self.assertEqual("unconfigured", health["modules"]["embedding"]["status"])
             finally:
                 service.close()
 
@@ -365,6 +373,97 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(1, neighbors.json()["count"]["outgoing_edges"])
                 self.assertEqual("project_unirag", neighbors.json()["neighbor_nodes"][0]["node_id"])
                 self.assertEqual(404, missing.status_code)
+            finally:
+                service.close()
+
+    def test_graph_embeddings_and_search_return_one_hop_subgraph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_embedded_graph_service(tmpdir)
+            try:
+                service.import_structured(
+                    source="graph-search-test",
+                    nodes=[
+                        {
+                            "node_id": "node_sqlite",
+                            "name": "SQLite Graph Store",
+                            "type": "database",
+                            "properties": {"keyword": "sqlite"},
+                        },
+                        {
+                            "node_id": "node_unirag",
+                            "name": "UniRAG",
+                            "type": "project",
+                        },
+                    ],
+                    edges=[
+                        {
+                            "edge_id": "edge_store_unirag",
+                            "source_node_id": "node_sqlite",
+                            "target_node_id": "node_unirag",
+                            "relation_type": "stores",
+                            "evidence": "SQLite stores graph nodes and edges.",
+                            "confidence": 0.91,
+                        }
+                    ],
+                )
+
+                reindex = service.reindex_embeddings(scope="all")
+                search = service.search(query="sqlite", top_k=3)
+
+                self.assertTrue(reindex["ok"])
+                self.assertEqual(2, reindex["processed"]["nodes"])
+                self.assertEqual(1, reindex["processed"]["edges"])
+                self.assertEqual(2, service.health()["store"]["counts"]["node_embeddings"])
+                self.assertEqual(1, service.health()["store"]["counts"]["edge_embeddings"])
+                self.assertTrue(search["ok"])
+                self.assertEqual("graph_vector_retriever", search["retriever_id"])
+                self.assertGreaterEqual(len(search["hits"]), 1)
+                self.assertIn("nodes", search["subgraph"])
+                self.assertIn("edges", search["subgraph"])
+                self.assertIn(
+                    "node_sqlite",
+                    {node["node_id"] for node in search["subgraph"]["nodes"]},
+                )
+                self.assertIn(
+                    "edge_store_unirag",
+                    {edge["edge_id"] for edge in search["subgraph"]["edges"]},
+                )
+            finally:
+                service.close()
+
+    def test_graph_rag_api_exposes_edge_detail_reindex_and_search(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_embedded_graph_service(tmpdir)
+            try:
+                service.import_csv(
+                    source="api-embedding-test",
+                    nodes_csv=NODES_CSV,
+                    edges_csv=EDGES_CSV,
+                )
+                app = FastAPI()
+                app.include_router(create_graph_rag_router(lambda: service))
+                client = TestClient(app)
+
+                reindex = client.post(
+                    "/api/graph-rag/embeddings/reindex",
+                    json={"scope": "all"},
+                )
+                search = client.post(
+                    "/api/graph-rag/search",
+                    json={"query": "Ada", "top_k": 2},
+                )
+                edge = client.get("/api/graph-rag/edges/edge_ada_unirag")
+
+                self.assertEqual(200, reindex.status_code)
+                self.assertTrue(reindex.json()["ok"])
+                self.assertEqual(200, search.status_code)
+                self.assertTrue(search.json()["ok"])
+                self.assertEqual("graph_vector", search.json()["mode"])
+                self.assertIn("nodes", search.json())
+                self.assertIn("edges", search.json())
+                self.assertEqual(200, edge.status_code)
+                self.assertEqual("edge_ada_unirag", edge.json()["edge"]["edge_id"])
+                self.assertEqual("person_ada", edge.json()["source_node"]["node_id"])
             finally:
                 service.close()
 
