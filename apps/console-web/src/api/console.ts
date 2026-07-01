@@ -7,10 +7,13 @@ import type {
   EvalRunResponse,
   EvalRunsResponse,
   GraphEdgesResponse,
+  GraphEdgeResponse,
+  GraphEmbeddingReindexResponse,
   GraphNodeNeighborsResponse,
   GraphNodeResponse,
   GraphNodesResponse,
   GraphRagHealth,
+  GraphSearchResponse,
   EvalSeedResponse,
   StructuredGraphImportPayload,
   StructuredGraphImportResponse,
@@ -224,6 +227,20 @@ export function searchRag(
   }).then(unwrapPipelineData);
 }
 
+export function searchGraphRag(
+  baseUrl: string,
+  query: string,
+  topK: number,
+  debug = true,
+): Promise<GraphSearchResponse> {
+  return sendJson<PipelineExecutionResponse<GraphSearchResponse>>(endpoint(baseUrl, "/api/pipeline/search"), "POST", {
+    query,
+    top_k: topK,
+    retriever_id: "graph_vector_retriever",
+    debug,
+  }).then(unwrapPipelineData);
+}
+
 export function fetchRetrievalLogs(
   baseUrl: string,
   limit = 20,
@@ -326,6 +343,17 @@ export function reindexEmbeddings(
   ).then(unwrapPipelineData);
 }
 
+export function reindexGraphEmbeddings(
+  baseUrl: string,
+  scope: ReindexScope,
+): Promise<GraphEmbeddingReindexResponse> {
+  return sendJson<PipelineExecutionResponse<GraphEmbeddingReindexResponse>>(
+    endpoint(baseUrl, "/api/pipeline/reindex"),
+    "POST",
+    { scope },
+  ).then(unwrapPipelineData);
+}
+
 export function fetchReindexJobs(
   baseUrl: string,
   limit = 20,
@@ -411,6 +439,15 @@ export function fetchGraphNode(
   return requestJson<PipelineExecutionResponse<GraphNodeResponse>>(
     endpoint(baseUrl, `/api/pipeline/manage?resource=node&node_id=${encodeURIComponent(nodeId)}`),
   ).then(unwrapPipelineData);
+}
+
+export function fetchGraphEdge(
+  baseUrl: string,
+  edgeId: string,
+): Promise<GraphEdgeResponse> {
+  return requestJson<GraphEdgeResponse>(
+    endpoint(baseUrl, `/api/graph-rag/edges/${encodeURIComponent(edgeId)}`),
+  );
 }
 
 export function fetchGraphNodeNeighbors(

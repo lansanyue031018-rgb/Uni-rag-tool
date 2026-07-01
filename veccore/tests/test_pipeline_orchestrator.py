@@ -89,14 +89,17 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 rag_service.close()
                 graph_service.close()
 
-    def test_graph_pipeline_import_manage_memory_and_placeholders(self) -> None:
+    def test_graph_pipeline_import_manage_memory_reindex_and_search(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir, patch.dict("os.environ", {}, clear=True):
             rag_service = RagService(
                 store=SQLiteBlobVectorStore(str(Path(tmpdir) / "rag.db")),
                 embedder=FakeEmbedder(),
                 raw_md_dir=str(Path(tmpdir) / "raw-md"),
             )
-            graph_service = GraphRagService(SQLiteGraphRagStore(str(Path(tmpdir) / "graph.db")))
+            graph_service = GraphRagService(
+                SQLiteGraphRagStore(str(Path(tmpdir) / "graph.db")),
+                embedder=FakeEmbedder(),
+            )
             registry = build_default_pipeline_registry()
             configuration = PipelineConfiguration(registry)
             configuration.activate("graph_rag")
@@ -115,8 +118,15 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 nodes = client.get("/api/pipeline/manage?resource=nodes")
                 edges = client.get("/api/pipeline/manage?resource=edges")
                 memory = client.get("/api/pipeline/memory?node_id=person_ada")
-                search = client.post("/api/pipeline/search", json={"query": "graph", "top_k": 1})
                 reindex = client.post("/api/pipeline/reindex", json={"scope": "all"})
+                search = client.post(
+                    "/api/pipeline/search",
+                    json={
+                        "query": "Ada",
+                        "top_k": 2,
+                        "retriever_id": "graph_vector_retriever",
+                    },
+                )
                 eval_run = client.post(
                     "/api/pipeline/eval",
                     json={"action": "run", "eval_query_id": "eval_1"},
@@ -132,11 +142,17 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 self.assertEqual(1, edges.json()["data"]["count"])
                 self.assertEqual(200, memory.status_code)
                 self.assertEqual("person_ada", memory.json()["data"]["center"]["node_id"])
-                self.assertEqual(200, search.status_code)
-                self.assertFalse(search.json()["data"]["ok"])
-                self.assertEqual("COMING_SOON", search.json()["data"]["code"])
-                self.assertEqual("graph_vector_retriever", search.json()["module_id"])
+                self.assertEqual(200, reindex.status_code)
                 self.assertEqual("graph_node_edge_embedding", reindex.json()["module_id"])
+                self.assertTrue(reindex.json()["data"]["ok"])
+                self.assertEqual(2, reindex.json()["data"]["processed"]["nodes"])
+                self.assertEqual(1, reindex.json()["data"]["processed"]["edges"])
+                self.assertEqual(200, search.status_code)
+                self.assertEqual("graph_vector_retriever", search.json()["module_id"])
+                self.assertTrue(search.json()["data"]["ok"])
+                self.assertTrue(search.json()["data"]["hits"])
+                self.assertTrue(search.json()["data"]["subgraph"]["nodes"])
+                self.assertTrue(search.json()["data"]["subgraph"]["edges"])
                 self.assertEqual("graph_basic_eval", eval_run.json()["module_id"])
             finally:
                 rag_service.close()

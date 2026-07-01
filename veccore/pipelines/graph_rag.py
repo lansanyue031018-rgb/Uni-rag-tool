@@ -30,13 +30,14 @@ def extract_graph_later_placeholder(*_: Any, **__: Any) -> dict[str, object]:
     }
 
 
-def graph_node_edge_embedding_placeholder(*_: Any, **__: Any) -> dict[str, object]:
-    return {
-        "ok": False,
-        "code": "COMING_SOON",
-        "module_id": "graph_node_edge_embedding",
-        "message": "Graph node and edge embeddings are not implemented yet.",
-    }
+def embed_graph_nodes_edges(
+    service: Any,
+    context: Any | None = None,
+    **payload: Any,
+) -> dict[str, object]:
+    payload.pop("surface", None)
+    payload.pop("action", None)
+    return service.reindex_embeddings(**payload)
 
 
 def store_graph(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object]:
@@ -74,13 +75,9 @@ def browse_graph(service: Any, context: Any | None = None, **payload: Any) -> di
     return service.get_node_neighbors(node_id)
 
 
-def search_graph_later_placeholder(*_: Any, **__: Any) -> dict[str, object]:
-    return {
-        "ok": False,
-        "code": "COMING_SOON",
-        "module_id": "graph_vector_retriever",
-        "message": "Graph vector retrieval is not implemented yet.",
-    }
+def search_graph(service: Any, context: Any | None = None, **payload: Any) -> dict[str, object]:
+    payload.pop("surface", None)
+    return service.search(**payload)
 
 
 def rerank_graph_passthrough(results: list[dict[str, object]]) -> list[dict[str, object]]:

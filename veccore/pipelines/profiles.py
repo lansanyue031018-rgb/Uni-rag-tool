@@ -237,7 +237,7 @@ def build_graph_rag_profile() -> PipelineProfile:
     return PipelineProfile(
         profile_id="graph_rag",
         name="Graph RAG",
-        description="Structured graph import -> graph store -> graph browsing.",
+        description="Structured graph import -> node/edge embeddings -> graph retrieval.",
         surfaces={
             "ingest": {
                 "mode": "graph_structured_import",
@@ -254,16 +254,16 @@ def build_graph_rag_profile() -> PipelineProfile:
                 ],
             },
             "search": {
-                "mode": "graph_retrieval_placeholder",
-                "primary_endpoint": "GET /api/graph-rag/nodes/{node_id}/neighbors",
+                "mode": "graph_vector_retrieval",
+                "primary_endpoint": "POST /api/graph-rag/search",
             },
             "memory": {
                 "mode": "graph_knowledge_view",
                 "primary_endpoint": "GET /api/graph-rag/nodes/{node_id}/neighbors",
             },
             "reindex": {
-                "mode": "graph_embedding_reindex_placeholder",
-                "primary_endpoint": None,
+                "mode": "graph_embedding_reindex",
+                "primary_endpoint": "POST /api/graph-rag/embeddings/reindex",
             },
             "eval": {
                 "mode": "graph_eval_placeholder",
@@ -353,11 +353,10 @@ def build_graph_rag_profile() -> PipelineProfile:
                     _module(
                         "graph_node_edge_embedding",
                         "Graph Node/Edge Embedding",
-                        "coming_soon",
-                        "veccore.pipelines.graph_rag.graph_node_edge_embedding_placeholder",
-                        "Future embedding of graph nodes, edges, and triples.",
+                        "experimental",
+                        "veccore.pipelines.graph_rag.embed_graph_nodes_edges",
+                        "Embeds graph nodes and edges into the independent Graph RAG SQLite index.",
                         ("graph", "embed"),
-                        "Graph embeddings are not implemented yet.",
                     ),
                 ),
                 40,
@@ -394,11 +393,10 @@ def build_graph_rag_profile() -> PipelineProfile:
                     _module(
                         "graph_vector_retriever",
                         "Graph Vector Retriever",
-                        "coming_soon",
-                        "veccore.pipelines.graph_rag.search_graph_later_placeholder",
-                        "Future node, edge, and triple vector retrieval.",
+                        "experimental",
+                        "veccore.pipelines.graph_rag.search_graph",
+                        "Retrieves graph nodes and edges by embedding similarity and expands one-hop subgraphs.",
                         ("graph_vector", "retrieve"),
-                        "Not implemented yet.",
                     ),
                 ),
                 60,

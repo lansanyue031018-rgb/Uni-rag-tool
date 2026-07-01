@@ -31,19 +31,23 @@ and `semantic_llm_chunker` are registered as coming-soon modules.
 
 Graph RAG is intentionally separate from the ordinary RAG `chunks` and
 `embeddings` tables. The current Graph RAG loop supports structured JSON import,
-CSV table import, node detail lookup, and one-hop neighbor browsing:
+CSV table import, node/edge embedding, graph vector retrieval, edge detail, and
+one-hop subgraph browsing:
 
 ```txt
 structured nodes/edges
   -> structured_graph_importer / CSV table importer
   -> graph_nodes / graph_edges
+  -> graph_node_embeddings / graph_edge_embeddings
+  -> graph_vector_retriever
+  -> one-hop subgraph
   -> graph-rag.db
-  -> node detail / one-hop neighbors
+  -> node detail / edge detail / graph canvas
 ```
 
-`graph_semantic_segmenter`, `graph_extractor_llm`, `graph_vector_retriever`, and
-full `graph_knowledge_view` rendering are still registered as coming-soon
-modules.
+`graph_semantic_segmenter` and `graph_extractor_llm` are still registered as
+coming-soon modules. They are for future LLM-based subject/relation extraction;
+structured tables can already import nodes and edges directly.
 
 ## Console API
 
@@ -88,6 +92,9 @@ GET    /api/interface/capabilities
 GET    /api/visualization/chunks
 GET    /api/visualization/graph
 GET    /api/graph-rag/health
+GET    /api/graph-rag/edges/{edge_id}
+POST   /api/graph-rag/embeddings/reindex
+POST   /api/graph-rag/search
 GET    /api/graph-rag/nodes
 GET    /api/graph-rag/nodes/{node_id}
 GET    /api/graph-rag/nodes/{node_id}/neighbors

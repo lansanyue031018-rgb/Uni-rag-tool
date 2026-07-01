@@ -905,9 +905,86 @@ code {
   background: #fbfbf8;
 }
 
+.graph-canvas-card {
+  grid-column: 1 / -1;
+}
+
+.graph-canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.graph-canvas-toolbar button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  color: var(--green-dark);
+  background: #fff;
+  cursor: pointer;
+}
+
+.graph-canvas-svg {
+  min-height: 420px;
+  cursor: grab;
+}
+
+.graph-canvas-svg:active {
+  cursor: grabbing;
+}
+
 .graph-neighbor-svg line {
   stroke: #b7c4b9;
   stroke-width: 2;
+}
+
+.graph-edge-group {
+  cursor: pointer;
+}
+
+.graph-edge-group line {
+  stroke: #95a69a;
+  stroke-width: 2.5;
+}
+
+.graph-edge-group:hover line {
+  stroke: var(--green);
+  stroke-width: 4;
+}
+
+.graph-edge-group text {
+  fill: #53645b;
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: #fbfbf8;
+  stroke-width: 4px;
+}
+
+.graph-node-group {
+  cursor: pointer;
+}
+
+.graph-node-group circle {
+  fill: #fff;
+  stroke: var(--green);
+  stroke-width: 2.5;
+}
+
+.graph-node-group.active circle,
+.graph-node-group:hover circle {
+  fill: #dff2de;
+  stroke-width: 4;
+}
+
+.graph-node-group text {
+  fill: var(--green-dark);
+  font-size: 10px;
+  font-weight: 800;
+  paint-order: stroke;
+  stroke: #fbfbf8;
+  stroke-width: 4px;
 }
 
 .graph-neighbor-svg circle {

@@ -191,18 +191,18 @@ def build_default_registry() -> ModuleRegistry:
             "Structured nodes and edges importer for the first Graph RAG closed loop.",
             ["import", "nodes", "edges"],
         ),
-        _placeholder(
+        _implemented(
             "graph_vector_retriever",
             "Graph Vector Retriever",
             "retrieval",
-            "Future graph node, edge, and triple embedding retrieval module.",
-            ["retrieve", "graph_vector", "coming_soon"],
+            "Graph node and edge embedding retrieval with one-hop subgraph expansion.",
+            ["retrieve", "graph_vector", "nodes", "edges"],
         ),
-        _placeholder(
+        _implemented(
             "graph_knowledge_view",
             "Graph Knowledge View",
             "visualization",
-            "Future real knowledge graph view based on graph nodes and edges.",
+            "Interactive graph view based on Graph RAG nodes, edges, and retrieval subgraphs.",
             ["graph_view", "nodes", "edges"],
         ),
         _implemented(
