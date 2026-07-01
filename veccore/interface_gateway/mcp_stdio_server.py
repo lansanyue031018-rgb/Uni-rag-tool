@@ -19,12 +19,12 @@ def tool_definitions() -> list[JSON]:
     return [
         {
             "name": "rag_health",
-            "description": "Return RAG pipeline, embedding, and vector store health.",
+            "description": "返回 RAG 流程、嵌入与向量存储的健康状态。",
             "inputSchema": {"type": "object", "properties": {}},
         },
         {
             "name": "rag_ingest_message",
-            "description": "Ingest one or more messages into the local RAG store.",
+            "description": "将一条或多条消息写入本地 RAG 存储。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -38,7 +38,7 @@ def tool_definitions() -> list[JSON]:
         },
         {
             "name": "rag_search",
-            "description": "Search the local RAG store and pass results through rerank.",
+            "description": "检索本地 RAG 存储，并将结果继续传入重排阶段。",
             "inputSchema": {
                 "type": "object",
                 "properties": {

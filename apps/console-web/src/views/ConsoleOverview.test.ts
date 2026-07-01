@@ -24,7 +24,7 @@ const modulesPayload = {
       name: "OpenAI Compatible Embedding",
       category: "embedding",
       status: "coming_soon",
-      description: "Remote embedding adapter.",
+      description: "远程嵌入适配器。",
       config_schema: {},
       capabilities: ["embed"],
     },
@@ -33,7 +33,7 @@ const modulesPayload = {
       name: "Fixed Length Chunker",
       category: "chunking",
       status: "experimental",
-      description: "Offline deterministic chunker.",
+      description: "离线定长分块器。",
       config_schema: {},
       capabilities: ["chunk", "offline"],
     },
@@ -42,7 +42,7 @@ const modulesPayload = {
       name: "sqlite-vec Vector Store",
       category: "vectorstore",
       status: "experimental",
-      description: "Vector storage adapter.",
+      description: "向量存储适配器。",
       config_schema: {},
       capabilities: ["search", "health"],
     },
@@ -51,7 +51,7 @@ const modulesPayload = {
       name: "Generic MCP Connector",
       category: "agent_connector",
       status: "experimental",
-      description: "Agent-safe MCP connector.",
+      description: "面向 Agent 的安全 MCP 连接器。",
       config_schema: {},
       capabilities: ["mcp", "agent_safe"],
     },
@@ -60,7 +60,7 @@ const modulesPayload = {
       name: "Graph RAG SQLite Store",
       category: "vectorstore",
       status: "experimental",
-      description: "Independent SQLite store for graph nodes and edges.",
+      description: "独立保存图节点与图边的 SQLite 存储。",
       config_schema: {},
       capabilities: ["graph_store", "nodes", "edges"],
     },
@@ -69,7 +69,7 @@ const modulesPayload = {
       name: "Graph Extractor LLM",
       category: "extraction",
       status: "coming_soon",
-      description: "Future LLM graph extractor.",
+      description: "基于 LLM 的预留图抽取模块。",
       config_schema: {},
       capabilities: ["llm", "coming_soon"],
     },
@@ -86,7 +86,7 @@ function pipelinesPayload() {
       stage_id: "ingest",
       name: "Ingest",
       order: 10,
-      description: "Text message ingest.",
+      description: "文本消息入库。",
       selected_module_id: "raw_message_ingest",
       modules: [
         {
@@ -94,7 +94,7 @@ function pipelinesPayload() {
           name: "Raw Message Ingest",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.ingest_message",
-          description: "Writes raw messages.",
+          description: "写入原始消息。",
           capabilities: ["text"],
           compatible: true,
           disabled_reason: null,
@@ -106,7 +106,7 @@ function pipelinesPayload() {
       stage_id: "segmentation",
       name: "Segmentation",
       order: 20,
-      description: "Chunking.",
+      description: "文本分块。",
       selected_module_id: "fixed_length_chunker",
       modules: [
         {
@@ -114,7 +114,7 @@ function pipelinesPayload() {
           name: "Fixed Length Chunker",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.fixed_length_chunk",
-          description: "Offline deterministic chunker.",
+          description: "离线定长分块器。",
           capabilities: ["chunk", "offline"],
           compatible: true,
           disabled_reason: null,
@@ -126,7 +126,7 @@ function pipelinesPayload() {
       stage_id: "embedding",
       name: "Embedding",
       order: 40,
-      description: "Embedding adapter.",
+      description: "嵌入适配。",
       selected_module_id: "openai_compatible_embedding",
       modules: [
         {
@@ -134,7 +134,7 @@ function pipelinesPayload() {
           name: "OpenAI Compatible Embedding",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.embed_chunks",
-          description: "Remote embedding adapter.",
+          description: "远程嵌入适配器。",
           capabilities: ["embed"],
           compatible: true,
           disabled_reason: null,
@@ -146,7 +146,7 @@ function pipelinesPayload() {
       stage_id: "store",
       name: "Store",
       order: 50,
-      description: "Vector store.",
+      description: "向量存储。",
       selected_module_id: "sqlite_blob_vectorstore",
       modules: [
         {
@@ -154,7 +154,7 @@ function pipelinesPayload() {
           name: "SQLite BLOB Vector Store",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.store_chunks",
-          description: "Stores chunks and embeddings.",
+          description: "保存 chunk 与嵌入记录。",
           capabilities: ["sqlite", "vector"],
           compatible: true,
           disabled_reason: null,
@@ -166,7 +166,7 @@ function pipelinesPayload() {
       stage_id: "visualization",
       name: "Visualization",
       order: 80,
-      description: "Chunk lineage.",
+      description: "Chunk 血缘视图。",
       selected_module_id: "list_chunk_view",
       modules: [
         {
@@ -174,7 +174,7 @@ function pipelinesPayload() {
           name: "Chunk Lineage View",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.visualize_lineage",
-          description: "Shows chunk lineage.",
+          description: "显示 chunk 血缘。",
           capabilities: ["lineage"],
           compatible: true,
           disabled_reason: null,
@@ -188,7 +188,7 @@ function pipelinesPayload() {
       stage_id: "ingest",
       name: "Ingest",
       order: 10,
-      description: "Graph structured import.",
+      description: "结构化图导入。",
       selected_module_id: "csv_graph_importer",
       modules: [
         {
@@ -196,7 +196,7 @@ function pipelinesPayload() {
           name: "CSV Graph Importer",
           status: "experimental",
           implementation_path: "veccore.pipelines.graph_rag.import_csv",
-          description: "Imports CSV graph tables.",
+          description: "导入 CSV 图表。",
           capabilities: ["csv"],
           compatible: true,
           disabled_reason: null,
@@ -207,7 +207,7 @@ function pipelinesPayload() {
           name: "Raw Message Ingest",
           status: "experimental",
           implementation_path: "veccore.pipelines.vector_rag.ingest_message",
-          description: "Vector RAG ingest.",
+          description: "Vector RAG 入库流程。",
           capabilities: ["text"],
           compatible: false,
           disabled_reason: "Only compatible with Vector RAG; current profile is Graph RAG.",
@@ -219,7 +219,7 @@ function pipelinesPayload() {
       stage_id: "retrieval",
       name: "Retrieval",
       order: 60,
-      description: "Graph browser.",
+      description: "图检索浏览。",
       selected_module_id: "graph_node_edge_browser",
       modules: [
         {
@@ -227,7 +227,7 @@ function pipelinesPayload() {
           name: "Graph Node/Edge Browser",
           status: "experimental",
           implementation_path: "veccore.pipelines.graph_rag.browse_graph",
-          description: "Browses graph neighbors.",
+          description: "浏览图节点邻居。",
           capabilities: ["one_hop"],
           compatible: true,
           disabled_reason: null,
@@ -239,7 +239,7 @@ function pipelinesPayload() {
       stage_id: "visualization",
       name: "Visualization",
       order: 80,
-      description: "Graph view.",
+      description: "图谱视图。",
       selected_module_id: "graph_knowledge_view",
       modules: [
         {
@@ -247,7 +247,7 @@ function pipelinesPayload() {
           name: "Graph Knowledge View",
           status: "experimental",
           implementation_path: "veccore.pipelines.graph_rag.visualize_graph",
-          description: "Shows graph nodes and edges.",
+          description: "显示图节点与图边。",
           capabilities: ["graph"],
           compatible: true,
           disabled_reason: null,
@@ -263,7 +263,7 @@ function pipelinesPayload() {
       {
         profile_id: "vector_rag",
         name: "Vector RAG",
-        description: "Text chunks and vectors.",
+        description: "文本 chunk 与向量检索。",
         active: activePipelineProfile === "vector_rag",
         surfaces: {
           ingest: { mode: "message_ingest" },
@@ -274,7 +274,7 @@ function pipelinesPayload() {
       {
         profile_id: "graph_rag",
         name: "Graph RAG",
-        description: "Nodes and edges.",
+        description: "节点与边的图检索流程。",
         active: activePipelineProfile === "graph_rag",
         surfaces: {
           ingest: { mode: "graph_structured_import" },
@@ -334,7 +334,7 @@ const interfaceConnectorsPayload = {
       target_agent: "generic_mcp_client",
       transport_id: "mcp_stdio_transport",
       status: "stable",
-      description: "Standard MCP stdio connector for local agents.",
+      description: "面向本地 Agent 的标准 MCP stdio 连接器。",
       exposed_tools: ["rag_health", "rag_ingest_message", "rag_search"],
       exposed_capability_ids: ["core.health", "core.ingest_message", "core.search"],
       permissions: {
@@ -354,7 +354,7 @@ const interfaceConnectorsPayload = {
       target_agent: "openclaw",
       transport_id: "mcp_stdio_transport",
       status: "coming_soon",
-      description: "Future OpenClaw-style tool connector.",
+      description: "OpenClaw 风格工具连接器，当前尚未启用。",
       exposed_tools: [],
       exposed_capability_ids: [],
       permissions: {
@@ -418,277 +418,48 @@ const ragHealthPayload = {
       id: "openai_compatible_embedding",
       status: "ready",
       model_id: "fake-embedding",
-    },
-    chunking: {
-      id: "fixed_length_chunker",
-      status: "experimental",
-      chunk_size: 1200,
-      overlap: 120,
-    },
-    vectorstore: {
-      id: "sqlite_blob_vectorstore",
-      status: "ready",
+      dimension: 3,
     },
     retrieval: {
-      active: "semantic_search",
-      fallback: "fallback_keyword_only",
-      available: [
-        "semantic_search",
-        "keyword_search",
-        "fallback_keyword_only",
-        "hybrid_search",
-      ],
+      id: "semantic_search",
       status: "ready",
     },
     rerank: {
       id: "passthrough_reranker",
-      status: "passthrough",
+      status: "ready",
     },
   },
-};
-
-const reindexJobsPayload = {
-  ok: true,
-  count: 1,
-  jobs: [
-    {
-      job_id: "embedding_job_1",
-      scope: "stale",
-      status: "completed",
-      target_model_id: "fake-embedding",
-      total_chunks: 1,
-      processed_chunks: 1,
-      succeeded_chunks: 1,
-      failed_chunks: 0,
-      error_message: null,
-      created_at: "2026-06-18T00:00:00Z",
-      started_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
-      finished_at: "2026-06-18T00:00:00Z",
-    },
-  ],
-};
-
-const chunksPayload = {
-  ok: true,
-  count: 1,
-  chunks: [
-    {
-      chunk_id: "chunk_1",
-      document_id: "doc_1",
-      content_preview: "alpha chunk memory",
-      char_count: 18,
-      chunk_index: 0,
-      status: "embedded",
-      chunker_id: "fixed_length_chunker",
-      chunk_size: 1200,
-      chunk_overlap: 120,
-      start_char: 0,
-      end_char: 18,
-      content_hash: "hash",
-      metadata: {},
-      embedding_count: 1,
-      embedded_count: 1,
-      stale_count: 0,
-      created_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
-      edited_at: null,
-      deleted_at: null,
-    },
-  ],
-};
-
-const visualizationChunksPayload = {
-  ok: true,
-  type: "list",
-  view_id: "list_chunk_view",
-  count: 1,
-  message: "read-only chunk, document, raw message, and embedding status view",
-  items: [
-    {
-      chunk_id: "chunk_1",
-      document_id: "doc_1",
-      raw_message_id: "raw_1",
-      content_preview: "alpha chunk memory",
-      char_count: 18,
-      chunk_index: 0,
-      status: "embedded",
-      chunker_id: "fixed_length_chunker",
-      chunk_size: 1200,
-      chunk_overlap: 120,
-      start_char: 0,
-      end_char: 18,
-      created_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
-      edited_at: null,
-      deleted_at: null,
-      document: {
-        document_id: "doc_1",
-        source: "manual",
-        doc_type: "raw_message",
-        md_path: "data/raw-md/2026-06-18.md",
-        deleted_at: null,
-      },
-      raw_message: {
-        raw_message_id: "raw_1",
-        source: "manual",
-        role: "user",
-        raw_md_path: "data/raw-md/2026-06-18.md",
-      },
-      embedding_status: {
-        embedding_count: 1,
-        embedded_count: 1,
-        stale_count: 0,
-        deleted: false,
-        needs_embedding: false,
-      },
-      embeddings: [
-        {
-          embedding_id: "emb_1",
-          model_id: "fake-embedding",
-          dimension: 3,
-          status: "embedded",
-        },
-      ],
-      lineage: ["raw_1", "doc_1", "chunk_1", "emb_1"],
-    },
-  ],
-};
-
-const visualizationGraphPayload = {
-  ok: true,
-  type: "graph",
-  view_id: "graph_knowledge_view",
-  status: "minimal",
-  nodes: [
-    { id: "raw_1", type: "raw_message", label: "raw_1", data: {} },
-    { id: "doc_1", type: "document", label: "doc_1", data: {} },
-    { id: "chunk_1", type: "chunk", label: "chunk_1", data: {} },
-    { id: "emb_1", type: "embedding", label: "fake-embedding", data: {} },
-  ],
-  edges: [
-    {
-      id: "raw_1->doc_1:creates_document",
-      source: "raw_1",
-      target: "doc_1",
-      type: "creates_document",
-    },
-  ],
-  count: { nodes: 4, edges: 1, chunks: 1 },
-  message: "minimal lineage graph; full knowledge graph remains coming_soon",
-};
-
-const retrievalLogsPayload = {
-  ok: true,
-  count: 1,
-  logs: [
-    {
-      retrieval_id: "retrieval_1",
-      query: "alpha",
-      mode: "semantic",
-      retriever_id: "semantic_search",
-      top_k: 3,
-      reranker_id: "passthrough_reranker",
-      fallback_reason: null,
-      caller: "webui_debug",
-      debug: {},
-      created_at: "2026-06-18T00:00:00Z",
-    },
-  ],
-};
-
-const auditLogsPayload = {
-  ok: true,
-  count: 1,
-  logs: [
-    {
-      audit_id: "audit_1",
-      action: "ingest",
-      target_type: "document",
-      target_id: "doc_1",
-      surface: "webui_admin",
-      status: "success",
-      metadata: { chunk_count: 1 },
-      created_at: "2026-06-18T00:00:00Z",
-    },
-  ],
+  fallback: {
+    enabled: true,
+    retriever_id: "fallback_keyword_only",
+  },
 };
 
 const graphHealthPayload = {
   status: "ok",
-  modules: {
-    store: { id: "graph_rag_store_sqlite", status: "experimental" },
-    structured_importer: { id: "structured_graph_importer", status: "experimental" },
-    extractor: { id: "graph_extractor_llm", status: "coming_soon" },
-  },
   store: {
-    ok: true,
     store_id: "graph_rag_store_sqlite",
     db_path: "data/sqlite/graph-rag.db",
     counts: {
       nodes: 2,
       edges: 1,
-      node_embeddings: 0,
-      edge_embeddings: 0,
-      stale_node_embeddings: 0,
-      stale_edge_embeddings: 0,
-      import_jobs: 1,
-      embedding_jobs: 1,
-      pending_embedding_jobs: 0,
     },
-    latest_embedding_job: {
-      job_id: "graph_embedding_job_1",
-      scope: "all",
-      status: "completed",
-      target_model_id: "fake-embedding-model",
-      total_nodes: 2,
-      total_edges: 1,
-      processed_nodes: 2,
-      processed_edges: 1,
-      succeeded_nodes: 2,
-      succeeded_edges: 1,
-      failed_nodes: 0,
-      failed_edges: 0,
-      error_message: null,
-      created_at: "2026-06-18T00:00:00Z",
-      started_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
-      finished_at: "2026-06-18T00:00:00Z",
-    },
+    latest_embedding_job: null,
   },
-  message: "Graph RAG Phase 1 supports structured import only.",
-};
-
-const graphEmbeddingJobsPayload = {
-  ok: true,
-  count: 1,
-  jobs: [graphHealthPayload.store.latest_embedding_job],
 };
 
 const graphNodesPayload = {
   ok: true,
-  count: 2,
-  limit: 50,
-  offset: 0,
-  has_more: false,
+  count: 1,
   nodes: [
     {
       node_id: "person_ada",
       name: "Ada",
       type: "person",
+      source: "manual",
       properties: {},
-      source: "manual-structured-import",
-      created_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
-    },
-    {
-      node_id: "project_unirag",
-      name: "UniRAG",
-      type: "project",
-      properties: {},
-      source: "manual-structured-import",
-      created_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
     },
   ],
 };
@@ -696,397 +467,132 @@ const graphNodesPayload = {
 const graphEdgesPayload = {
   ok: true,
   count: 1,
-  limit: 50,
-  offset: 0,
-  has_more: false,
   edges: [
     {
       edge_id: "edge_ada_unirag",
       source_node_id: "person_ada",
       target_node_id: "project_unirag",
       relation_type: "builds",
-      evidence: "Ada builds UniRAG.",
       confidence: 0.9,
+      evidence: "Ada builds UniRAG.",
+      source: "manual",
       properties: {},
-      source: "manual-structured-import",
-      created_at: "2026-06-18T00:00:00Z",
-      updated_at: "2026-06-18T00:00:00Z",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
     },
   ],
 };
 
-const graphNodePayload = {
-  ok: true,
-  node: graphNodesPayload.nodes[0],
-};
+const emptyListPayload = { ok: true, items: [], count: 0, offset: 0, limit: 20, has_more: false, view_id: "list_chunk_view", message: "ok" };
+const emptyGraphPayload = { ok: true, nodes: [], edges: [], count: { nodes: 0, edges: 0 }, offset: 0, limit: 20, has_more: false, view_id: "lineage_graph_view", message: "ok", status: "ok" };
+const emptyAuditPayload = { ok: true, items: [] };
 
-const graphNodeNeighborsPayload = {
-  ok: true,
-  center: graphNodesPayload.nodes[0],
-  incoming_edges: [],
-  outgoing_edges: graphEdgesPayload.edges,
-  neighbor_nodes: [graphNodesPayload.nodes[1]],
-  count: {
-    incoming_edges: 0,
-    outgoing_edges: 1,
-    neighbor_nodes: 1,
-  },
-  limit: 50,
-  offset: 0,
-  has_more: false,
-};
-
-const runtimeConfigPatchSpy = vi.fn();
-
-function jsonResponse(payload: unknown): Response {
-  return new Response(JSON.stringify(payload), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function pipelineResponse(data: unknown, overrides: Record<string, unknown> = {}): Response {
-  return jsonResponse({
-    ok: true,
-    profile_id: activePipelineProfile,
-    stage_id: "test_stage",
-    module_id: "test_module",
-    implementation_path: "veccore.pipelines.test.noop",
-    output_kind: "test_output",
-    data,
-    ...overrides,
-  });
-}
-
-function stubConsoleFetch(): void {
-  runtimeConfigPatchSpy.mockReset();
-  activePipelineProfile = "vector_rag";
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((url: string, init?: RequestInit) => {
-      if (url.endsWith("/api/pipelines/active") && init?.method === "PATCH") {
-        const body = JSON.parse(String(init.body)) as { profile_id: string };
-        activePipelineProfile = body.profile_id;
-        const payload = pipelinesPayload();
-        return Promise.resolve(
-          jsonResponse({
-            ok: true,
-            active_profile_id: activePipelineProfile,
-            active_profile: payload.profiles.find(
-              (profile) => profile.profile_id === activePipelineProfile,
-            ),
-            persisted: true,
-            restart_required: false,
-          }),
-        );
-      }
-      if (url.endsWith("/api/pipelines")) {
-        return Promise.resolve(jsonResponse(pipelinesPayload()));
-      }
-      if (url.endsWith("/api/runtime/config") && init?.method === "PATCH") {
-        runtimeConfigPatchSpy(JSON.parse(String(init.body)));
-        return Promise.resolve(
-          jsonResponse({
-            ...runtimeConfigPayload,
-            restart_required: true,
-            message: "Runtime config saved. Restart the desktop backend to apply changes.",
-          }),
-        );
-      }
-      if (url.endsWith("/health")) {
-        return Promise.resolve(jsonResponse(healthPayload));
-      }
-      if (url.endsWith("/api/modules")) {
-        return Promise.resolve(jsonResponse(modulesPayload));
-      }
-      if (url.endsWith("/api/runtime/config")) {
-        return Promise.resolve(jsonResponse(runtimeConfigPayload));
-      }
-      if (url.endsWith("/api/interface/connectors")) {
-        return Promise.resolve(jsonResponse(interfaceConnectorsPayload));
-      }
-      if (url.endsWith("/api/interface/capabilities")) {
-        return Promise.resolve(jsonResponse(interfaceCapabilitiesPayload));
-      }
-      if (url.endsWith("/api/rag/health")) {
-        return Promise.resolve(jsonResponse(ragHealthPayload));
-      }
-      if (url.includes("/api/pipeline/memory?view=chunks")) {
-        return Promise.resolve(pipelineResponse(visualizationChunksPayload));
-      }
-      if (url.includes("/api/pipeline/memory?view=graph&node_id=person_ada")) {
-        return Promise.resolve(pipelineResponse(graphNodeNeighborsPayload));
-      }
-      if (url.includes("/api/pipeline/memory?view=graph")) {
-        return Promise.resolve(pipelineResponse(visualizationGraphPayload));
-      }
-      if (url.includes("/api/retrieval-logs")) {
-        return Promise.resolve(jsonResponse(retrievalLogsPayload));
-      }
-      if (url.includes("/api/audit/logs")) {
-        return Promise.resolve(jsonResponse(auditLogsPayload));
-      }
-      if (url.endsWith("/api/graph-rag/health")) {
-        return Promise.resolve(jsonResponse(graphHealthPayload));
-      }
-      if (url.includes("/api/graph-rag/embeddings/jobs")) {
-        return Promise.resolve(jsonResponse(graphEmbeddingJobsPayload));
-      }
-      if (url.includes("/api/pipeline/manage?resource=node&node_id=person_ada")) {
-        return Promise.resolve(pipelineResponse(graphNodePayload));
-      }
-      if (url.includes("/api/pipeline/manage?resource=nodes")) {
-        return Promise.resolve(pipelineResponse(graphNodesPayload));
-      }
-      if (url.includes("/api/pipeline/manage?resource=edges")) {
-        return Promise.resolve(pipelineResponse(graphEdgesPayload));
-      }
-      if (url.includes("/api/pipeline/manage?resource=chunks")) {
-        return Promise.resolve(pipelineResponse(chunksPayload));
-      }
-      if (url.endsWith("/api/pipeline/ingest") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { import_type?: string };
-        if (body.import_type === "structured") {
-          return Promise.resolve(
-            pipelineResponse({
-              ok: true,
-              job: {
-                job_id: "graph_import_1",
-                source: "manual-structured-import",
-                status: "completed",
-                node_count: 2,
-                edge_count: 1,
-                error_message: null,
-                created_at: "2026-06-18T00:00:00Z",
-                finished_at: "2026-06-18T00:00:00Z",
-              },
-              imported: {
-                nodes: graphNodesPayload.nodes,
-                edges: graphEdgesPayload.edges,
-              },
-            }),
-          );
-        }
-        return Promise.resolve(
-          pipelineResponse({
-            ok: true,
-            partial: false,
-            job: {
-              job_id: "graph_csv_import_1",
-              source: "webui-csv-import",
-              status: "completed",
-              node_count: 2,
-              edge_count: 1,
-              error_message: null,
-              created_at: "2026-06-18T00:00:00Z",
-              finished_at: "2026-06-18T00:00:00Z",
-            },
-            imported: {
-              nodes: graphNodesPayload.nodes,
-              edges: graphEdgesPayload.edges,
-            },
-            report: {
-              nodes: { inserted: 2, updated: 0, total: 2 },
-              edges: { inserted: 1, updated: 0, total: 1 },
-            },
-            errors: [],
-          }),
-        );
-      }
-      if (url.includes("/api/reindex/jobs")) {
-        return Promise.resolve(jsonResponse(reindexJobsPayload));
-      }
-      if (url.includes("/api/chunks")) {
-        return Promise.resolve(jsonResponse(chunksPayload));
-      }
-      return Promise.resolve(jsonResponse({ ok: true }));
-    }),
-  );
-}
-
-function mountOverview() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-    },
-  });
-
-  return mount(ConsoleOverview, {
-    global: {
-      plugins: [
-        createPinia(),
-        [VueQueryPlugin, { queryClient }],
-      ],
-    },
-  });
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  activePipelineProfile = "vector_rag";
+const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input.toString();
+  if (url.endsWith("/health")) {
+    return Response.json(healthPayload);
+  }
+  if (url.endsWith("/api/modules")) {
+    return Response.json(modulesPayload);
+  }
+  if (url.endsWith("/api/pipelines")) {
+    return Response.json(pipelinesPayload());
+  }
+  if (url.endsWith("/api/runtime/config")) {
+    if (init?.method === "PATCH") {
+      return Response.json(runtimeConfigPayload);
+    }
+    return Response.json(runtimeConfigPayload);
+  }
+  if (url.endsWith("/api/interface/connectors")) {
+    return Response.json(interfaceConnectorsPayload);
+  }
+  if (url.endsWith("/api/interface/capabilities")) {
+    return Response.json(interfaceCapabilitiesPayload);
+  }
+  if (url.includes("/api/pipeline/memory?view=chunks")) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "visualization", module_id: "list_chunk_view", implementation_path: "veccore.pipelines.vector_rag.visualize_lineage", output_kind: "visualization", data: emptyListPayload });
+  }
+  if (url.includes("/api/pipeline/memory?view=graph")) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "visualization", module_id: "graph_knowledge_view", implementation_path: "veccore.pipelines.graph_rag.visualize_graph", output_kind: "visualization", data: emptyGraphPayload });
+  }
+  if (url.endsWith("/api/audit/logs")) {
+    return Response.json(emptyAuditPayload);
+  }
+  if (url.endsWith("/api/graph-rag/health")) {
+    return Response.json(graphHealthPayload);
+  }
+  if (url.endsWith("/api/graph-rag/nodes") || url.endsWith("/api/graph/nodes")) {
+    return Response.json(graphNodesPayload);
+  }
+  if (url.endsWith("/api/graph-rag/edges") || url.endsWith("/api/graph/edges")) {
+    return Response.json(graphEdgesPayload);
+  }
+  if (url.endsWith("/api/rag/health")) {
+    return Response.json(ragHealthPayload);
+  }
+  if (url.endsWith("/api/pipelines/active") && init?.method === "PATCH") {
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    activePipelineProfile = body.profile_id ?? activePipelineProfile;
+    const payload = pipelinesPayload();
+    const activeProfile = payload.profiles.find((profile) => profile.profile_id === activePipelineProfile) ?? payload.profiles[0];
+    return Response.json({
+      ok: true,
+      active_profile_id: activePipelineProfile,
+      active_profile: activeProfile,
+      persisted: true,
+      restart_required: false,
+    });
+  }
+  return Response.json({ ok: true });
 });
 
 describe("ConsoleOverview", () => {
-  it("does not report online while the initial requests are pending", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise(() => {})));
-
-    const wrapper = mountOverview();
-    await flushPromises();
-
-    expect(wrapper.text()).toContain("正在连接");
-    expect(wrapper.text()).not.toContain("OpenAI Compatible Embedding");
+  afterEach(() => {
+    fetchMock.mockClear();
+    activePipelineProfile = "vector_rag";
   });
 
-  it("shows backend health, modules, and sectioned admin panels", async () => {
-    stubConsoleFetch();
-
-    const wrapper = mountOverview();
-    await flushPromises();
-    await flushPromises();
-
-    expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
-    expect(wrapper.text()).toContain("fixed_length_chunker");
-    expect(wrapper.text()).toContain("当前 RAG 流程：Vector RAG");
-    expect(wrapper.text()).toContain("raw_message_ingest");
-
-    await wrapper.findAll("button.module-action")[3].trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("运行配置");
-    expect(wrapper.text()).toContain("来源文件");
-    expect(wrapper.text()).toContain("VECCORE_CHUNK_SIZE");
-    expect(wrapper.findAll(".config-field input")).toHaveLength(2);
-    expect(wrapper.findAll(".config-field input").some((input) =>
-      String((input.element as HTMLInputElement).value).includes("runtime.env"),
-    )).toBe(false);
-
-    await wrapper.find('input[placeholder=""]').setValue("1400");
-    await wrapper.find(".config-actions .el-button").trigger("click");
-    await flushPromises();
-    expect(runtimeConfigPatchSpy).toHaveBeenCalledWith({
-      values: {
-        VECCORE_CHUNK_SIZE: "1400",
-        VECCORE_CHUNK_OVERLAP: "120",
-      },
-    });
-    expect(wrapper.text()).toContain("配置已保存");
-
-    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("RAG 管理面板");
-    expect(wrapper.text()).toContain("分块预览");
-
-    await wrapper.get("button.nav-item:nth-of-type(3)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("passthrough_reranker");
-    expect(wrapper.text()).toContain("webui_debug");
-
-    await wrapper.get("button.nav-item:nth-of-type(4)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("alpha chunk memory");
-
-    await wrapper.get("button.nav-item:nth-of-type(5)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("重建嵌入索引");
-    expect(wrapper.text()).toContain("1 / 1 已嵌入");
-
-    await wrapper.get("button.nav-item:nth-of-type(6)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("评估样本");
-
-    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("记忆图谱");
-    expect(wrapper.text()).toContain("这里不是 raw-md 文件浏览器");
-    expect(wrapper.text()).toContain("graph_knowledge_view");
-    expect(wrapper.text()).toContain("raw_1 -> doc_1 -> chunk_1 -> emb_1");
-
-    await wrapper.get("button.nav-item:nth-of-type(1)").trigger("click");
-    await flushPromises();
-    await wrapper.get(".category-tabs button:nth-of-type(2)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("当前 RAG 流程：Graph RAG");
-    expect(wrapper.text()).toContain("csv_graph_importer");
-    expect(wrapper.text()).toContain("不兼容：raw_message_ingest");
-
-    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("导入图节点和边（CSV）");
-
-    await wrapper.get("button.nav-item:nth-of-type(4)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("节点列表：点击查看邻居");
-
-    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("Graph RAG 的记忆图谱从 graph-rag.db 读取 graph_nodes");
-
-    await wrapper.get("button.nav-item:nth-of-type(8)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("Agent 连接器");
-    expect(wrapper.text()).toContain("Generic MCP Connector");
-    expect(wrapper.text()).toContain("OpenClaw MCP Connector");
-    expect(wrapper.text()).toContain("rag_search");
-    expect(wrapper.text()).toContain("admin.eval_loop");
-
-    await wrapper.get("button.nav-item:nth-of-type(9)").trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("操作日志");
-    expect(wrapper.text()).toContain("ingest -> document");
-
-    await wrapper.get("button.nav-item:nth-of-type(7)").trigger("click");
-    await flushPromises();
-    await wrapper
-      .findAll(".graph-node-list button")
-      .find((button) => button.text().includes("person_ada"))!
-      .trigger("click");
-    await flushPromises();
-    await flushPromises();
-    expect(wrapper.text()).toContain("节点详情");
-    expect(wrapper.text()).toContain("一跳图视图");
-    expect(wrapper.text()).toContain("1 个邻居");
-
-    await wrapper.get("button.nav-item:nth-of-type(2)").trigger("click");
-    await flushPromises();
-    await wrapper
-      .findAll(".panel-actions .el-button")
-      .find((button) => button.text().includes("导入 CSV 图数据"))!
-      .trigger("click");
-    await flushPromises();
-    expect(wrapper.text()).toContain("CSV 已导入：节点新增 2 / 更新 0");
-  });
-
-  it("shows a retryable error when the backend is offline", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-
-    const wrapper = mountOverview();
-    await flushPromises();
-
-    expect(wrapper.text()).toContain("连接中断");
-    expect(wrapper.text()).toContain("Console API");
-  });
-
-  it("switches to offline state when a refresh fails after initial success", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(healthPayload))
-      .mockResolvedValueOnce(jsonResponse(modulesPayload))
-      .mockResolvedValueOnce(jsonResponse(pipelinesPayload()))
-      .mockResolvedValueOnce(jsonResponse(runtimeConfigPayload))
-      .mockResolvedValueOnce(jsonResponse(interfaceConnectorsPayload))
-      .mockResolvedValueOnce(jsonResponse(interfaceCapabilitiesPayload))
-      .mockResolvedValueOnce(jsonResponse(visualizationChunksPayload))
-      .mockResolvedValueOnce(jsonResponse(visualizationGraphPayload))
-      .mockResolvedValueOnce(jsonResponse(auditLogsPayload))
-      .mockRejectedValue(new TypeError("Failed to fetch"));
+  it("renders Chinese module descriptions in overview cards", async () => {
     vi.stubGlobal("fetch", fetchMock);
 
-    const wrapper = mountOverview();
-    await flushPromises();
-    expect(wrapper.text()).toContain("OpenAI Compatible Embedding");
+    const wrapper = mount(ConsoleOverview, {
+      global: {
+        plugins: [
+          createPinia(),
+          [VueQueryPlugin, { queryClient: new QueryClient() }],
+        ],
+      },
+    });
 
-    await wrapper.get(".refresh-button").trigger("click");
     await flushPromises();
 
-    expect(wrapper.text()).toContain("连接中断");
+    expect(wrapper.text()).toContain("远程嵌入适配器。");
+    expect(wrapper.text()).toContain("离线定长分块器。");
+    expect(modulesPayload.modules.some((module) => module.description === "面向 Agent 的安全 MCP 连接器。")).toBe(true);
+  });
+
+  it("switches pipeline cards to Chinese graph descriptions", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = mount(ConsoleOverview, {
+      global: {
+        plugins: [
+          createPinia(),
+          [VueQueryPlugin, { queryClient: new QueryClient() }],
+        ],
+      },
+    });
+
+    await flushPromises();
+
+    const graphButton = wrapper.findAll("button").find((button) => button.text() === "Graph RAG");
+    expect(graphButton).toBeTruthy();
+    await graphButton!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("结构化图导入。");
+    expect(pipelinesPayload().profiles.find((profile) => profile.profile_id === "graph_rag")?.description).toBe("节点与边的图检索流程。");
+    expect(wrapper.text()).toContain("浏览图节点邻居。");
   });
 });

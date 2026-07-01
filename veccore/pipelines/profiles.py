@@ -29,7 +29,8 @@ def build_vector_rag_profile() -> PipelineProfile:
     return PipelineProfile(
         profile_id="vector_rag",
         name="Vector RAG",
-        description="Text -> chunks -> embeddings -> vector retrieval.",
+        description="文本进入后，依次经过分块、嵌入，再进行向量检索。",
+
         surfaces={
             "ingest": {
                 "mode": "message_ingest",
@@ -237,7 +238,8 @@ def build_graph_rag_profile() -> PipelineProfile:
     return PipelineProfile(
         profile_id="graph_rag",
         name="Graph RAG",
-        description="Structured graph import -> node/edge embeddings -> graph retrieval.",
+        description="结构化图导入后，依次完成节点/边嵌入，再执行图检索。",
+
         surfaces={
             "ingest": {
                 "mode": "graph_structured_import",

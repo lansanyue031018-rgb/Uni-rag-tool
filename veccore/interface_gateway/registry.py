@@ -52,7 +52,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=True,
             mcp_tool="rag_health",
             rest_endpoint="GET /api/rag/health",
-            description="Stable health payload for agents and local diagnostics.",
+            description="为 Agent 与本地诊断提供稳定健康状态载荷。",
         ),
         InterfaceCapability(
             id="core.ingest_message",
@@ -62,7 +62,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=True,
             mcp_tool="rag_ingest_message",
             rest_endpoint="POST /api/ingest/message",
-            description="Durable raw message ingest backed by markdown and SQLite rows.",
+            description="将原始消息持久写入 Markdown 与 SQLite 的入库能力。",
         ),
         InterfaceCapability(
             id="core.search",
@@ -72,7 +72,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=True,
             mcp_tool="rag_search",
             rest_endpoint="POST /api/search/test",
-            description="Agent-safe search path without WebUI debug score payloads.",
+            description="不暴露 WebUI 调试分数的 Agent 安全检索路径。",
         ),
         InterfaceCapability(
             id="admin.chunk_management",
@@ -82,7 +82,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=False,
             mcp_tool=None,
             rest_endpoint="GET/PATCH/DELETE /api/chunks/{chunk_id}",
-            description="Chunk inspect, edit, soft-delete, and re-embedding controls.",
+            description="用于检查、编辑、软删除 chunk 与触发重新嵌入的管理能力。",
         ),
         InterfaceCapability(
             id="admin.embedding_reindex",
@@ -92,7 +92,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=False,
             mcp_tool=None,
             rest_endpoint="POST /api/reindex/embedding",
-            description="Local admin embedding rebuild flow; synchronous in this phase.",
+            description="本阶段由本地管理端同步触发的嵌入重建流程。",
         ),
         InterfaceCapability(
             id="admin.retrieval_logs",
@@ -102,7 +102,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=False,
             mcp_tool=None,
             rest_endpoint="GET /api/retrieval-logs",
-            description="WebUI-only retrieval logs and debug score inspection.",
+            description="仅供 WebUI 查看检索日志与调试分数的管理能力。",
         ),
         InterfaceCapability(
             id="admin.eval_loop",
@@ -112,7 +112,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
             exposed_to_agent=False,
             mcp_tool=None,
             rest_endpoint="POST /api/eval/run",
-            description="Manual retrieval quality seed and metric run workflow.",
+            description="手动种子数据与指标计算组成的检索评估流程。",
         ),
     ]
 
@@ -137,7 +137,7 @@ def default_interface_connectors() -> list[InterfaceConnector]:
             target_agent="generic_mcp_client",
             transport_id="mcp_stdio_transport",
             status="stable",
-            description="Standard MCP stdio connector for local agents.",
+            description="面向本地 Agent 的标准 MCP stdio 连接器。",
             exposed_tools=stable_tools,
             exposed_capability_ids=stable_capabilities,
             permissions=agent_permissions,
@@ -153,7 +153,7 @@ def default_interface_connectors() -> list[InterfaceConnector]:
             target_agent="codex_desktop",
             transport_id="mcp_stdio_transport",
             status="stable",
-            description="Codex Desktop config.toml wrapper around the MCP stdio server.",
+            description="围绕 MCP stdio 服务的 Codex Desktop config.toml 配置包装层。",
             exposed_tools=stable_tools,
             exposed_capability_ids=stable_capabilities,
             permissions=agent_permissions,
@@ -172,7 +172,7 @@ def default_interface_connectors() -> list[InterfaceConnector]:
             target_agent="script_or_backend_client",
             transport_id="rest_http_transport",
             status="experimental",
-            description="HTTP integration surface for scripts and backend services.",
+            description="供脚本与后端服务接入的 HTTP 集成表面。",
             exposed_tools=[],
             exposed_capability_ids=stable_capabilities,
             permissions=agent_permissions,
@@ -189,7 +189,7 @@ def default_interface_connectors() -> list[InterfaceConnector]:
             target_agent="openclaw_or_openai_style_agent",
             transport_id="mcp_stdio_transport",
             status="coming_soon",
-            description="Future OpenClaw-style tool connector; not enabled yet.",
+            description="面向 OpenClaw 风格工具协议的预留连接器，当前尚未启用。",
             exposed_tools=[],
             exposed_capability_ids=[],
             permissions={**agent_permissions, "ingest": False, "search": False},
