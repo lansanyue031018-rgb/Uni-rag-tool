@@ -896,6 +896,12 @@ code {
   max-height: 440px;
 }
 
+.graph-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .graph-neighbor-svg {
   width: 100%;
   min-height: 220px;
@@ -935,6 +941,10 @@ code {
   cursor: grabbing;
 }
 
+.graph-canvas-svg marker path {
+  fill: #95a69a;
+}
+
 .graph-neighbor-svg line {
   stroke: #b7c4b9;
   stroke-width: 2;
@@ -952,6 +962,19 @@ code {
 .graph-edge-group:hover line {
   stroke: var(--green);
   stroke-width: 4;
+}
+
+.graph-edge-group.active line {
+  stroke: #0d4a35;
+  stroke-width: 5;
+}
+
+.graph-edge-group.searchHit line {
+  stroke: #f2a65a;
+}
+
+.graph-edge-group.searchHit text {
+  fill: #8d4a00;
 }
 
 .graph-edge-group text {
@@ -976,6 +999,17 @@ code {
 .graph-node-group:hover circle {
   fill: #dff2de;
   stroke-width: 4;
+}
+
+.graph-node-group.searchHit circle {
+  fill: #fff4d6;
+  stroke: #f2a65a;
+  stroke-width: 4;
+}
+
+.chunk-list button.searchHit {
+  border-color: #f2a65a;
+  background: #fff8e8;
 }
 
 .graph-node-group text {

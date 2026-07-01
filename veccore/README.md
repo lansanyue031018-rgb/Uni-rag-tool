@@ -94,6 +94,7 @@ GET    /api/visualization/graph
 GET    /api/graph-rag/health
 GET    /api/graph-rag/edges/{edge_id}
 POST   /api/graph-rag/embeddings/reindex
+GET    /api/graph-rag/embeddings/jobs
 POST   /api/graph-rag/search
 GET    /api/graph-rag/nodes
 GET    /api/graph-rag/nodes/{node_id}
@@ -198,8 +199,11 @@ console sections switch behavior:
 - Ingest shows CSV/JSON graph import.
 - Manage shows graph nodes and edges.
 - Memory Map shows the graph node/edge view.
-- Search, reindex, and eval expose Graph RAG placeholder modules until graph
-  embeddings and graph vector retrieval are implemented.
+- Search runs `graph_vector_retriever` against node and edge embeddings and
+  returns hit scores plus a one-hop subgraph.
+- Reindex creates a background Graph embedding job and returns immediately;
+  `GET /api/graph-rag/embeddings/jobs` exposes progress.
+- Eval still exposes a Graph RAG placeholder module.
 
 The two databases remain separate:
 
@@ -207,6 +211,24 @@ The two databases remain separate:
 VECCORE_RAG_DB_PATH          ordinary chunk/vector RAG
 VECCORE_GRAPH_RAG_DB_PATH    graph nodes/edges and future graph embeddings
 ```
+
+## Phase 16 Graph RAG Notes
+
+- `graph_embedding_jobs` tracks background node/edge embedding reindex work.
+  Job statuses are `pending`, `running`, `completed`, `partial_failed`, and
+  `failed`.
+- `POST /api/graph-rag/embeddings/reindex` now returns `job_id` immediately
+  instead of blocking until all embeddings are written.
+- Graph search uses the existing embedding model configuration:
+  `query -> embedding -> node/edge vector search -> one-hop subgraph`.
+- The Console Memory Map prefers the latest Graph search subgraph, then a
+  selected node one-hop graph, then the loaded full graph page.
+- The graph canvas is a lightweight SVG view with click details, direction
+  arrows, selected-state highlighting, and search-hit highlighting. It is not a
+  full G6 graph editor.
+- `graph_extractor_llm` and `graph_semantic_segmenter` remain `coming_soon`;
+  LLM subject/relation extraction is intentionally not implemented in this
+  phase.
 
 ## Local Verification
 

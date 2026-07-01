@@ -630,10 +630,39 @@ const graphHealthPayload = {
       edges: 1,
       node_embeddings: 0,
       edge_embeddings: 0,
+      stale_node_embeddings: 0,
+      stale_edge_embeddings: 0,
       import_jobs: 1,
+      embedding_jobs: 1,
+      pending_embedding_jobs: 0,
+    },
+    latest_embedding_job: {
+      job_id: "graph_embedding_job_1",
+      scope: "all",
+      status: "completed",
+      target_model_id: "fake-embedding-model",
+      total_nodes: 2,
+      total_edges: 1,
+      processed_nodes: 2,
+      processed_edges: 1,
+      succeeded_nodes: 2,
+      succeeded_edges: 1,
+      failed_nodes: 0,
+      failed_edges: 0,
+      error_message: null,
+      created_at: "2026-06-18T00:00:00Z",
+      started_at: "2026-06-18T00:00:00Z",
+      updated_at: "2026-06-18T00:00:00Z",
+      finished_at: "2026-06-18T00:00:00Z",
     },
   },
   message: "Graph RAG Phase 1 supports structured import only.",
+};
+
+const graphEmbeddingJobsPayload = {
+  ok: true,
+  count: 1,
+  jobs: [graphHealthPayload.store.latest_embedding_job],
 };
 
 const graphNodesPayload = {
@@ -799,6 +828,9 @@ function stubConsoleFetch(): void {
       }
       if (url.endsWith("/api/graph-rag/health")) {
         return Promise.resolve(jsonResponse(graphHealthPayload));
+      }
+      if (url.includes("/api/graph-rag/embeddings/jobs")) {
+        return Promise.resolve(jsonResponse(graphEmbeddingJobsPayload));
       }
       if (url.includes("/api/pipeline/manage?resource=node&node_id=person_ada")) {
         return Promise.resolve(pipelineResponse(graphNodePayload));

@@ -8,6 +8,7 @@ import type {
   EvalRunsResponse,
   GraphEdgesResponse,
   GraphEdgeResponse,
+  GraphEmbeddingJobsResponse,
   GraphEmbeddingReindexResponse,
   GraphNodeNeighborsResponse,
   GraphNodeResponse,
@@ -352,6 +353,15 @@ export function reindexGraphEmbeddings(
     "POST",
     { scope },
   ).then(unwrapPipelineData);
+}
+
+export function fetchGraphEmbeddingJobs(
+  baseUrl: string,
+  limit = 20,
+): Promise<GraphEmbeddingJobsResponse> {
+  return requestJson<GraphEmbeddingJobsResponse>(
+    endpoint(baseUrl, `/api/graph-rag/embeddings/jobs?limit=${limit}`),
+  );
 }
 
 export function fetchReindexJobs(

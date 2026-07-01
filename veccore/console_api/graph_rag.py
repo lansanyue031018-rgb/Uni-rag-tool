@@ -132,6 +132,10 @@ def create_graph_rag_router(
             raise HTTPException(status_code=400, detail=result)
         return result
 
+    @router.get("/graph-rag/embeddings/jobs")
+    async def graph_rag_embedding_jobs(limit: int = 20) -> dict[str, object]:
+        return service_factory().list_embedding_jobs(limit=limit)
+
     @router.post("/graph-rag/search")
     async def graph_rag_search(body: GraphSearchBody) -> dict[str, object]:
         result = service_factory().search(

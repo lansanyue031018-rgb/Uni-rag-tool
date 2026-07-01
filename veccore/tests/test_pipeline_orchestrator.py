@@ -19,6 +19,7 @@ from veccore.pipelines.registry import PipelineConfiguration, PipelineRegistry, 
 from veccore.pipelines.stages import PipelineProfile, StageModule
 from veccore.rag.service import RagService
 from veccore.tests.test_graph_rag import EDGES_CSV, NODES_CSV
+from veccore.tests.test_graph_rag import wait_for_graph_job
 from veccore.tests.test_rag_runtime import FakeEmbedder
 from veccore.vectorstores.sqlite_blob import SQLiteBlobVectorStore
 
@@ -119,6 +120,8 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 edges = client.get("/api/pipeline/manage?resource=edges")
                 memory = client.get("/api/pipeline/memory?node_id=person_ada")
                 reindex = client.post("/api/pipeline/reindex", json={"scope": "all"})
+                self.assertEqual(200, reindex.status_code)
+                wait_for_graph_job(graph_service, reindex.json()["data"]["job"]["job_id"])
                 search = client.post(
                     "/api/pipeline/search",
                     json={
@@ -142,11 +145,9 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 self.assertEqual(1, edges.json()["data"]["count"])
                 self.assertEqual(200, memory.status_code)
                 self.assertEqual("person_ada", memory.json()["data"]["center"]["node_id"])
-                self.assertEqual(200, reindex.status_code)
                 self.assertEqual("graph_node_edge_embedding", reindex.json()["module_id"])
                 self.assertTrue(reindex.json()["data"]["ok"])
-                self.assertEqual(2, reindex.json()["data"]["processed"]["nodes"])
-                self.assertEqual(1, reindex.json()["data"]["processed"]["edges"])
+                self.assertEqual("completed", graph_service.store.latest_graph_embedding_job()["status"])
                 self.assertEqual(200, search.status_code)
                 self.assertEqual("graph_vector_retriever", search.json()["module_id"])
                 self.assertTrue(search.json()["data"]["ok"])

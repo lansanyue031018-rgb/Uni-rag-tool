@@ -133,6 +133,26 @@ class SQLiteGraphRagStore:
                 result_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS graph_embedding_jobs (
+                job_id TEXT PRIMARY KEY,
+                scope TEXT NOT NULL,
+                status TEXT NOT NULL,
+                target_model_id TEXT,
+                total_nodes INTEGER NOT NULL DEFAULT 0,
+                total_edges INTEGER NOT NULL DEFAULT 0,
+                processed_nodes INTEGER NOT NULL DEFAULT 0,
+                processed_edges INTEGER NOT NULL DEFAULT 0,
+                succeeded_nodes INTEGER NOT NULL DEFAULT 0,
+                succeeded_edges INTEGER NOT NULL DEFAULT 0,
+                failed_nodes INTEGER NOT NULL DEFAULT 0,
+                failed_edges INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT
+            );
             """
         )
         self._conn.executescript(
@@ -147,6 +167,10 @@ class SQLiteGraphRagStore:
                 ON graph_edge_embeddings(status);
             CREATE INDEX IF NOT EXISTS idx_graph_retrieval_logs_created_at
                 ON graph_retrieval_logs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_graph_embedding_jobs_created_at
+                ON graph_embedding_jobs(created_at);
+            CREATE INDEX IF NOT EXISTS idx_graph_embedding_jobs_status
+                ON graph_embedding_jobs(status);
             """
         )
         self._conn.commit()
@@ -167,6 +191,15 @@ class SQLiteGraphRagStore:
             "SELECT COUNT(*) FROM graph_edge_embeddings WHERE status = 'stale'"
         ).fetchone()[0]
         jobs = self._conn.execute("SELECT COUNT(*) FROM graph_import_jobs").fetchone()[0]
+        embedding_jobs = self._conn.execute(
+            "SELECT COUNT(*) FROM graph_embedding_jobs"
+        ).fetchone()[0]
+        pending_embedding_jobs = self._conn.execute(
+            """
+            SELECT COUNT(*) FROM graph_embedding_jobs
+            WHERE status IN ('pending', 'running')
+            """
+        ).fetchone()[0]
         return {
             "ok": True,
             "store_id": "graph_rag_store_sqlite",
@@ -179,7 +212,10 @@ class SQLiteGraphRagStore:
                 "stale_node_embeddings": stale_node_embeddings,
                 "stale_edge_embeddings": stale_edge_embeddings,
                 "import_jobs": jobs,
+                "embedding_jobs": embedding_jobs,
+                "pending_embedding_jobs": pending_embedding_jobs,
             },
+            "latest_embedding_job": self.latest_graph_embedding_job(),
         }
 
     def import_structured(
@@ -819,6 +855,123 @@ class SQLiteGraphRagStore:
         )
         self._conn.commit()
 
+    def create_graph_embedding_job(
+        self,
+        *,
+        scope: str,
+        target_model_id: str,
+        total_nodes: int,
+        total_edges: int,
+    ) -> dict[str, Any]:
+        now = utc_now()
+        job_id = f"graph_embedding_job_{uuid4().hex}"
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO graph_embedding_jobs (
+                    job_id, scope, status, target_model_id,
+                    total_nodes, total_edges,
+                    processed_nodes, processed_edges,
+                    succeeded_nodes, succeeded_edges,
+                    failed_nodes, failed_edges,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, 'pending', ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?)
+                """,
+                (job_id, scope, target_model_id, total_nodes, total_edges, now, now),
+            )
+        job = self.get_graph_embedding_job(job_id)
+        if job is None:  # pragma: no cover - defensive
+            raise RuntimeError(f"graph embedding job was not created: {job_id}")
+        return job
+
+    def mark_graph_embedding_job_running(self, job_id: str) -> dict[str, Any] | None:
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE graph_embedding_jobs
+                SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ?
+                WHERE job_id = ?
+                """,
+                (now, now, job_id),
+            )
+        return self.get_graph_embedding_job(job_id)
+
+    def update_graph_embedding_job_progress(
+        self,
+        job_id: str,
+        *,
+        processed_nodes: int | None = None,
+        processed_edges: int | None = None,
+        succeeded_nodes: int | None = None,
+        succeeded_edges: int | None = None,
+        failed_nodes: int | None = None,
+        failed_edges: int | None = None,
+    ) -> dict[str, Any] | None:
+        updates: list[str] = ["updated_at = ?"]
+        params: list[Any] = [utc_now()]
+        for column, value in (
+            ("processed_nodes", processed_nodes),
+            ("processed_edges", processed_edges),
+            ("succeeded_nodes", succeeded_nodes),
+            ("succeeded_edges", succeeded_edges),
+            ("failed_nodes", failed_nodes),
+            ("failed_edges", failed_edges),
+        ):
+            if value is not None:
+                updates.append(f"{column} = ?")
+                params.append(int(value))
+        params.append(job_id)
+        with self._conn:
+            self._conn.execute(
+                f"UPDATE graph_embedding_jobs SET {', '.join(updates)} WHERE job_id = ?",
+                params,
+            )
+        return self.get_graph_embedding_job(job_id)
+
+    def finish_graph_embedding_job(
+        self,
+        job_id: str,
+        *,
+        status: str,
+        error_message: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE graph_embedding_jobs
+                SET status = ?, error_message = ?, updated_at = ?, finished_at = ?
+                WHERE job_id = ?
+                """,
+                (status, error_message, now, now, job_id),
+            )
+        return self.get_graph_embedding_job(job_id)
+
+    def get_graph_embedding_job(self, job_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM graph_embedding_jobs WHERE job_id = ?",
+            (job_id,),
+        ).fetchone()
+        return self._graph_embedding_job_from_row(row) if row else None
+
+    def list_graph_embedding_jobs(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        bounded_limit = max(1, min(int(limit), 100))
+        rows = self._conn.execute(
+            """
+            SELECT * FROM graph_embedding_jobs
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (bounded_limit,),
+        ).fetchall()
+        return [self._graph_embedding_job_from_row(row) for row in rows]
+
+    def latest_graph_embedding_job(self) -> dict[str, Any] | None:
+        jobs = self.list_graph_embedding_jobs(limit=1)
+        return jobs[0] if jobs else None
+
     def get_import_job(self, job_id: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM graph_import_jobs WHERE job_id = ?",
@@ -834,6 +987,27 @@ class SQLiteGraphRagStore:
             "edge_count": row["edge_count"],
             "error_message": row["error_message"],
             "created_at": row["created_at"],
+            "finished_at": row["finished_at"],
+        }
+
+    def _graph_embedding_job_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "job_id": row["job_id"],
+            "scope": row["scope"],
+            "status": row["status"],
+            "target_model_id": row["target_model_id"],
+            "total_nodes": row["total_nodes"],
+            "total_edges": row["total_edges"],
+            "processed_nodes": row["processed_nodes"],
+            "processed_edges": row["processed_edges"],
+            "succeeded_nodes": row["succeeded_nodes"],
+            "succeeded_edges": row["succeeded_edges"],
+            "failed_nodes": row["failed_nodes"],
+            "failed_edges": row["failed_edges"],
+            "error_message": row["error_message"],
+            "created_at": row["created_at"],
+            "started_at": row["started_at"],
+            "updated_at": row["updated_at"],
             "finished_at": row["finished_at"],
         }
 

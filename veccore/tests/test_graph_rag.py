@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -23,6 +24,16 @@ project_unirag,UniRAG,project,"{""stage"":""phase-2""}"
 EDGES_CSV = """edge_id,source_node_id,target_node_id,relation_type,evidence,confidence,properties_json
 edge_ada_unirag,person_ada,project_unirag,builds,Ada builds UniRAG.,0.9,"{""source"":""unit-test""}"
 """
+
+
+def wait_for_graph_job(service: GraphRagService, job_id: str) -> dict[str, object]:
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        job = service.store.get_graph_embedding_job(job_id)
+        if job and job["status"] not in {"pending", "running"}:
+            return job
+        time.sleep(0.02)
+    raise AssertionError(f"graph embedding job did not finish: {job_id}")
 
 
 class GraphRagApiTests(unittest.TestCase):
@@ -408,11 +419,13 @@ class GraphRagApiTests(unittest.TestCase):
                 )
 
                 reindex = service.reindex_embeddings(scope="all")
+                job = wait_for_graph_job(service, reindex["job"]["job_id"])
                 search = service.search(query="sqlite", top_k=3)
 
                 self.assertTrue(reindex["ok"])
-                self.assertEqual(2, reindex["processed"]["nodes"])
-                self.assertEqual(1, reindex["processed"]["edges"])
+                self.assertEqual("completed", job["status"])
+                self.assertEqual(2, job["processed_nodes"])
+                self.assertEqual(1, job["processed_edges"])
                 self.assertEqual(2, service.health()["store"]["counts"]["node_embeddings"])
                 self.assertEqual(1, service.health()["store"]["counts"]["edge_embeddings"])
                 self.assertTrue(search["ok"])
@@ -448,14 +461,18 @@ class GraphRagApiTests(unittest.TestCase):
                     "/api/graph-rag/embeddings/reindex",
                     json={"scope": "all"},
                 )
-                search = client.post(
-                    "/api/graph-rag/search",
-                    json={"query": "Ada", "top_k": 2},
-                )
                 edge = client.get("/api/graph-rag/edges/edge_ada_unirag")
 
                 self.assertEqual(200, reindex.status_code)
                 self.assertTrue(reindex.json()["ok"])
+                wait_for_graph_job(service, reindex.json()["job"]["job_id"])
+                jobs = client.get("/api/graph-rag/embeddings/jobs")
+                search = client.post(
+                    "/api/graph-rag/search",
+                    json={"query": "Ada", "top_k": 2},
+                )
+                self.assertEqual(200, jobs.status_code)
+                self.assertEqual("completed", jobs.json()["jobs"][0]["status"])
                 self.assertEqual(200, search.status_code)
                 self.assertTrue(search.json()["ok"])
                 self.assertEqual("graph_vector", search.json()["mode"])
