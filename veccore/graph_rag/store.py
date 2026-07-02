@@ -6,6 +6,7 @@ import json
 import math
 import sqlite3
 import struct
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -57,11 +58,13 @@ class SQLiteGraphRagStore:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._conn_lock = threading.RLock()
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._migrate()
 
     def close(self) -> None:
-        self._conn.close()
+        with self._conn_lock:
+            self._conn.close()
 
     def _migrate(self) -> None:
         self._conn.executescript(
@@ -382,30 +385,51 @@ class SQLiteGraphRagStore:
         )
         return self.get_edge(edge_id)
 
-    def get_node(self, node_id: str) -> dict[str, Any] | None:
+    def get_node(
+        self,
+        node_id: str,
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM graph_nodes WHERE node_id = ?",
             (node_id,),
         ).fetchone()
-        return self._node_from_row(row) if row else None
+        return self._node_from_row(row, current_model_id=current_model_id) if row else None
 
-    def get_edge(self, edge_id: str) -> dict[str, Any] | None:
+    def get_edge(
+        self,
+        edge_id: str,
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM graph_edges WHERE edge_id = ?",
             (edge_id,),
         ).fetchone()
-        return self._edge_from_row(row) if row else None
+        return self._edge_from_row(row, current_model_id=current_model_id) if row else None
 
-    def get_edge_detail(self, edge_id: str) -> dict[str, Any] | None:
-        edge = self.get_edge(edge_id)
+    def get_edge_detail(
+        self,
+        edge_id: str,
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        edge = self.get_edge(edge_id, current_model_id=current_model_id)
         if edge is None:
             return None
         return {
             "ok": True,
             "edge": edge,
-            "source_node": self.get_node(str(edge["source_node_id"])),
-            "target_node": self.get_node(str(edge["target_node_id"])),
-            "embeddings": self.list_edge_embeddings(edge_id=edge_id),
+            "source_node": self.get_node(
+                str(edge["source_node_id"]),
+                current_model_id=current_model_id,
+            ),
+            "target_node": self.get_node(
+                str(edge["target_node_id"]),
+                current_model_id=current_model_id,
+            ),
+            "embeddings": edge["embeddings"],
         }
 
     def get_node_neighbors(
@@ -414,8 +438,9 @@ class SQLiteGraphRagStore:
         *,
         limit: int = 50,
         offset: int = 0,
+        current_model_id: str | None = None,
     ) -> dict[str, Any] | None:
-        center = self.get_node(node_id)
+        center = self.get_node(node_id, current_model_id=current_model_id)
         if center is None:
             return None
 
@@ -430,7 +455,10 @@ class SQLiteGraphRagStore:
             """,
             (node_id, node_id, limit + 1, offset),
         ).fetchall()
-        edges = [self._edge_from_row(row) for row in rows[:limit]]
+        edges = [
+            self._edge_from_row(row, current_model_id=current_model_id)
+            for row in rows[:limit]
+        ]
         incoming = [edge for edge in edges if edge["target_node_id"] == node_id]
         outgoing = [edge for edge in edges if edge["source_node_id"] == node_id]
         neighbor_ids = {
@@ -439,7 +467,10 @@ class SQLiteGraphRagStore:
         }
         neighbor_nodes = [
             node
-            for node in (self.get_node(neighbor_id) for neighbor_id in sorted(neighbor_ids))
+            for node in (
+                self.get_node(neighbor_id, current_model_id=current_model_id)
+                for neighbor_id in sorted(neighbor_ids)
+            )
             if node is not None
         ]
         return {
@@ -458,7 +489,13 @@ class SQLiteGraphRagStore:
             "has_more": len(rows) > limit,
         }
 
-    def list_nodes(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    def list_nodes(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         rows = self._conn.execute(
@@ -469,7 +506,10 @@ class SQLiteGraphRagStore:
             """,
             (limit + 1, offset),
         ).fetchall()
-        items = [self._node_from_row(row) for row in rows[:limit]]
+        items = [
+            self._node_from_row(row, current_model_id=current_model_id)
+            for row in rows[:limit]
+        ]
         return {
             "ok": True,
             "nodes": items,
@@ -479,7 +519,13 @@ class SQLiteGraphRagStore:
             "has_more": len(rows) > limit,
         }
 
-    def list_edges(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    def list_edges(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         rows = self._conn.execute(
@@ -490,7 +536,10 @@ class SQLiteGraphRagStore:
             """,
             (limit + 1, offset),
         ).fetchall()
-        items = [self._edge_from_row(row) for row in rows[:limit]]
+        items = [
+            self._edge_from_row(row, current_model_id=current_model_id)
+            for row in rows[:limit]
+        ]
         return {
             "ok": True,
             "edges": items,
@@ -596,32 +645,33 @@ class SQLiteGraphRagStore:
             model_id=model_id,
             upstream_embedding_id=embedding_id,
         )
-        with self._conn:
-            self._conn.execute(
-                """
-                DELETE FROM graph_node_embeddings
-                WHERE node_id = ? AND model_id = ?
-                """,
-                (node_id, model_id),
-            )
-            self._conn.execute(
-                """
-                INSERT INTO graph_node_embeddings (
-                    embedding_id, node_id, model_id, dimension, vector,
-                    status, created_at, updated_at
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    DELETE FROM graph_node_embeddings
+                    WHERE node_id = ? AND model_id = ?
+                    """,
+                    (node_id, model_id),
                 )
-                VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
-                """,
-                (
-                    stored_id,
-                    node_id,
-                    model_id,
-                    dimension,
-                    _pack_vector(vector),
-                    now,
-                    now,
-                ),
-            )
+                self._conn.execute(
+                    """
+                    INSERT INTO graph_node_embeddings (
+                        embedding_id, node_id, model_id, dimension, vector,
+                        status, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
+                    """,
+                    (
+                        stored_id,
+                        node_id,
+                        model_id,
+                        dimension,
+                        _pack_vector(vector),
+                        now,
+                        now,
+                    ),
+                )
         return {
             "embedding_id": stored_id,
             "node_id": node_id,
@@ -646,32 +696,33 @@ class SQLiteGraphRagStore:
             model_id=model_id,
             upstream_embedding_id=embedding_id,
         )
-        with self._conn:
-            self._conn.execute(
-                """
-                DELETE FROM graph_edge_embeddings
-                WHERE edge_id = ? AND model_id = ?
-                """,
-                (edge_id, model_id),
-            )
-            self._conn.execute(
-                """
-                INSERT INTO graph_edge_embeddings (
-                    embedding_id, edge_id, model_id, dimension, vector,
-                    status, created_at, updated_at
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    DELETE FROM graph_edge_embeddings
+                    WHERE edge_id = ? AND model_id = ?
+                    """,
+                    (edge_id, model_id),
                 )
-                VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
-                """,
-                (
-                    stored_id,
-                    edge_id,
-                    model_id,
-                    dimension,
-                    _pack_vector(vector),
-                    now,
-                    now,
-                ),
-            )
+                self._conn.execute(
+                    """
+                    INSERT INTO graph_edge_embeddings (
+                        embedding_id, edge_id, model_id, dimension, vector,
+                        status, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'embedded', ?, ?)
+                    """,
+                    (
+                        stored_id,
+                        edge_id,
+                        model_id,
+                        dimension,
+                        _pack_vector(vector),
+                        now,
+                        now,
+                    ),
+                )
         return {
             "embedding_id": stored_id,
             "edge_id": edge_id,
@@ -681,27 +732,29 @@ class SQLiteGraphRagStore:
         }
 
     def list_node_embeddings(self, *, node_id: str) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            """
-            SELECT embedding_id, node_id, model_id, dimension, status, created_at, updated_at
-            FROM graph_node_embeddings
-            WHERE node_id = ?
-            ORDER BY updated_at DESC
-            """,
-            (node_id,),
-        ).fetchall()
+        with self._conn_lock:
+            rows = self._conn.execute(
+                """
+                SELECT embedding_id, node_id, model_id, dimension, status, created_at, updated_at
+                FROM graph_node_embeddings
+                WHERE node_id = ?
+                ORDER BY updated_at DESC
+                """,
+                (node_id,),
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def list_edge_embeddings(self, *, edge_id: str) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            """
-            SELECT embedding_id, edge_id, model_id, dimension, status, created_at, updated_at
-            FROM graph_edge_embeddings
-            WHERE edge_id = ?
-            ORDER BY updated_at DESC
-            """,
-            (edge_id,),
-        ).fetchall()
+        with self._conn_lock:
+            rows = self._conn.execute(
+                """
+                SELECT embedding_id, edge_id, model_id, dimension, status, created_at, updated_at
+                FROM graph_edge_embeddings
+                WHERE edge_id = ?
+                ORDER BY updated_at DESC
+                """,
+                (edge_id,),
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def search_node_embeddings(
@@ -728,7 +781,7 @@ class SQLiteGraphRagStore:
         ).fetchall()
         hits: list[dict[str, Any]] = []
         for row in rows:
-            node = self._node_from_row(row)
+            node = self._node_from_row(row, current_model_id=model_id)
             score = _cosine(
                 query_vector,
                 _unpack_vector(row["vector"], int(row["dimension"])),
@@ -770,7 +823,7 @@ class SQLiteGraphRagStore:
         ).fetchall()
         hits: list[dict[str, Any]] = []
         for row in rows:
-            edge = self._edge_from_row(row)
+            edge = self._edge_from_row(row, current_model_id=model_id)
             score = _cosine(
                 query_vector,
                 _unpack_vector(row["vector"], int(row["dimension"])),
@@ -794,18 +847,23 @@ class SQLiteGraphRagStore:
         node_ids: set[str],
         edge_ids: set[str],
         limit: int = 100,
+        current_model_id: str | None = None,
     ) -> dict[str, Any]:
         collected_node_ids = set(node_ids)
         collected_edge_ids = set(edge_ids)
         for edge_id in list(edge_ids):
-            edge = self.get_edge(edge_id)
+            edge = self.get_edge(edge_id, current_model_id=current_model_id)
             if edge is None:
                 continue
             collected_node_ids.add(str(edge["source_node_id"]))
             collected_node_ids.add(str(edge["target_node_id"]))
 
         for node_id in list(collected_node_ids):
-            neighbors = self.get_node_neighbors(node_id, limit=limit)
+            neighbors = self.get_node_neighbors(
+                node_id,
+                limit=limit,
+                current_model_id=current_model_id,
+            )
             if neighbors is None:
                 continue
             for edge in [*neighbors["incoming_edges"], *neighbors["outgoing_edges"]]:
@@ -815,13 +873,19 @@ class SQLiteGraphRagStore:
 
         nodes = [
             node
-            for node in (self.get_node(node_id) for node_id in sorted(collected_node_ids))
+            for node in (
+                self.get_node(node_id, current_model_id=current_model_id)
+                for node_id in sorted(collected_node_ids)
+            )
             if node is not None
         ][:limit]
         visible_node_ids = {str(node["node_id"]) for node in nodes}
         edges = [
             edge
-            for edge in (self.get_edge(edge_id) for edge_id in sorted(collected_edge_ids))
+            for edge in (
+                self.get_edge(edge_id, current_model_id=current_model_id)
+                for edge_id in sorted(collected_edge_ids)
+            )
             if edge is not None
             and str(edge["source_node_id"]) in visible_node_ids
             and str(edge["target_node_id"]) in visible_node_ids
@@ -865,21 +929,22 @@ class SQLiteGraphRagStore:
     ) -> dict[str, Any]:
         now = utc_now()
         job_id = f"graph_embedding_job_{uuid4().hex}"
-        with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO graph_embedding_jobs (
-                    job_id, scope, status, target_model_id,
-                    total_nodes, total_edges,
-                    processed_nodes, processed_edges,
-                    succeeded_nodes, succeeded_edges,
-                    failed_nodes, failed_edges,
-                    created_at, updated_at
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO graph_embedding_jobs (
+                        job_id, scope, status, target_model_id,
+                        total_nodes, total_edges,
+                        processed_nodes, processed_edges,
+                        succeeded_nodes, succeeded_edges,
+                        failed_nodes, failed_edges,
+                        created_at, updated_at
+                    )
+                    VALUES (?, ?, 'pending', ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?)
+                    """,
+                    (job_id, scope, target_model_id, total_nodes, total_edges, now, now),
                 )
-                VALUES (?, ?, 'pending', ?, ?, ?, 0, 0, 0, 0, 0, 0, ?, ?)
-                """,
-                (job_id, scope, target_model_id, total_nodes, total_edges, now, now),
-            )
         job = self.get_graph_embedding_job(job_id)
         if job is None:  # pragma: no cover - defensive
             raise RuntimeError(f"graph embedding job was not created: {job_id}")
@@ -887,15 +952,16 @@ class SQLiteGraphRagStore:
 
     def mark_graph_embedding_job_running(self, job_id: str) -> dict[str, Any] | None:
         now = utc_now()
-        with self._conn:
-            self._conn.execute(
-                """
-                UPDATE graph_embedding_jobs
-                SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ?
-                WHERE job_id = ?
-                """,
-                (now, now, job_id),
-            )
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE graph_embedding_jobs
+                    SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ?
+                    WHERE job_id = ?
+                    """,
+                    (now, now, job_id),
+                )
         return self.get_graph_embedding_job(job_id)
 
     def update_graph_embedding_job_progress(
@@ -923,11 +989,12 @@ class SQLiteGraphRagStore:
                 updates.append(f"{column} = ?")
                 params.append(int(value))
         params.append(job_id)
-        with self._conn:
-            self._conn.execute(
-                f"UPDATE graph_embedding_jobs SET {', '.join(updates)} WHERE job_id = ?",
-                params,
-            )
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    f"UPDATE graph_embedding_jobs SET {', '.join(updates)} WHERE job_id = ?",
+                    params,
+                )
         return self.get_graph_embedding_job(job_id)
 
     def finish_graph_embedding_job(
@@ -938,34 +1005,37 @@ class SQLiteGraphRagStore:
         error_message: str | None = None,
     ) -> dict[str, Any] | None:
         now = utc_now()
-        with self._conn:
-            self._conn.execute(
-                """
-                UPDATE graph_embedding_jobs
-                SET status = ?, error_message = ?, updated_at = ?, finished_at = ?
-                WHERE job_id = ?
-                """,
-                (status, error_message, now, now, job_id),
-            )
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE graph_embedding_jobs
+                    SET status = ?, error_message = ?, updated_at = ?, finished_at = ?
+                    WHERE job_id = ?
+                    """,
+                    (status, error_message, now, now, job_id),
+                )
         return self.get_graph_embedding_job(job_id)
 
     def get_graph_embedding_job(self, job_id: str) -> dict[str, Any] | None:
-        row = self._conn.execute(
-            "SELECT * FROM graph_embedding_jobs WHERE job_id = ?",
-            (job_id,),
-        ).fetchone()
+        with self._conn_lock:
+            row = self._conn.execute(
+                "SELECT * FROM graph_embedding_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
         return self._graph_embedding_job_from_row(row) if row else None
 
     def list_graph_embedding_jobs(self, *, limit: int = 20) -> list[dict[str, Any]]:
         bounded_limit = max(1, min(int(limit), 100))
-        rows = self._conn.execute(
-            """
-            SELECT * FROM graph_embedding_jobs
-            ORDER BY created_at DESC
-            LIMIT ?
-            """,
-            (bounded_limit,),
-        ).fetchall()
+        with self._conn_lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM graph_embedding_jobs
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (bounded_limit,),
+            ).fetchall()
         return [self._graph_embedding_job_from_row(row) for row in rows]
 
     def latest_graph_embedding_job(self) -> dict[str, Any] | None:
@@ -1011,7 +1081,50 @@ class SQLiteGraphRagStore:
             "finished_at": row["finished_at"],
         }
 
-    def _node_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _embedding_status(
+        self,
+        records: list[dict[str, Any]],
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any]:
+        embedded_count = sum(1 for record in records if record["status"] == "embedded")
+        stale_count = sum(1 for record in records if record["status"] == "stale")
+        latest = max((str(record["updated_at"]) for record in records), default=None)
+        model_ids = sorted({str(record["model_id"]) for record in records})
+        current_records = [
+            record for record in records if current_model_id and record["model_id"] == current_model_id
+        ]
+        current_model_embedded = any(
+            record["status"] == "embedded" for record in current_records
+        )
+        missing_current_model = bool(current_model_id and not current_model_embedded)
+        if stale_count:
+            status = "stale"
+        elif missing_current_model:
+            status = "missing_current_model"
+        elif embedded_count:
+            status = "embedded"
+        else:
+            status = "missing"
+        return {
+            "status": status,
+            "embedding_count": len(records),
+            "embedded_count": embedded_count,
+            "stale_count": stale_count,
+            "model_ids": model_ids,
+            "current_model_id": current_model_id,
+            "current_model_embedded": current_model_embedded,
+            "missing_current_model": missing_current_model,
+            "latest_embedding_updated_at": latest,
+        }
+
+    def _node_from_row(
+        self,
+        row: sqlite3.Row,
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any]:
+        embeddings = self.list_node_embeddings(node_id=row["node_id"])
         return {
             "node_id": row["node_id"],
             "name": row["name"],
@@ -1020,9 +1133,20 @@ class SQLiteGraphRagStore:
             "source": row["source"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "embeddings": embeddings,
+            "embedding_status": self._embedding_status(
+                embeddings,
+                current_model_id=current_model_id,
+            ),
         }
 
-    def _edge_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _edge_from_row(
+        self,
+        row: sqlite3.Row,
+        *,
+        current_model_id: str | None = None,
+    ) -> dict[str, Any]:
+        embeddings = self.list_edge_embeddings(edge_id=row["edge_id"])
         return {
             "edge_id": row["edge_id"],
             "source_node_id": row["source_node_id"],
@@ -1034,6 +1158,11 @@ class SQLiteGraphRagStore:
             "source": row["source"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "embeddings": embeddings,
+            "embedding_status": self._embedding_status(
+                embeddings,
+                current_model_id=current_model_id,
+            ),
         }
 
     def _graph_embedding_id(

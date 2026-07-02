@@ -50,7 +50,11 @@ class GraphRagService:
         self._embedding_job_lock = threading.Lock()
 
     def close(self) -> None:
-        self.store.close()
+        self._embedding_job_lock.acquire()
+        try:
+            self.store.close()
+        finally:
+            self._embedding_job_lock.release()
 
     def health(self) -> dict[str, Any]:
         store_health = self.store.health()
@@ -188,19 +192,30 @@ class GraphRagService:
         return result
 
     def list_nodes(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-        return self.store.list_nodes(limit=limit, offset=offset)
+        return self.store.list_nodes(
+            limit=limit,
+            offset=offset,
+            current_model_id=self._current_model_id(),
+        )
 
     def list_edges(self, *, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-        return self.store.list_edges(limit=limit, offset=offset)
+        return self.store.list_edges(
+            limit=limit,
+            offset=offset,
+            current_model_id=self._current_model_id(),
+        )
 
     def get_node(self, node_id: str) -> dict[str, Any] | None:
-        return self.store.get_node(node_id)
+        return self.store.get_node(node_id, current_model_id=self._current_model_id())
 
     def get_edge(self, edge_id: str) -> dict[str, Any] | None:
-        return self.store.get_edge(edge_id)
+        return self.store.get_edge(edge_id, current_model_id=self._current_model_id())
 
     def get_edge_detail(self, edge_id: str) -> dict[str, Any] | None:
-        return self.store.get_edge_detail(edge_id)
+        return self.store.get_edge_detail(
+            edge_id,
+            current_model_id=self._current_model_id(),
+        )
 
     def get_node_neighbors(
         self,
@@ -209,7 +224,12 @@ class GraphRagService:
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, Any] | None:
-        return self.store.get_node_neighbors(node_id, limit=limit, offset=offset)
+        return self.store.get_node_neighbors(
+            node_id,
+            limit=limit,
+            offset=offset,
+            current_model_id=self._current_model_id(),
+        )
 
     def reindex_embeddings(
         self,
@@ -439,6 +459,7 @@ class GraphRagService:
             node_ids=hit_node_ids,
             edge_ids=hit_edge_ids,
             limit=max(20, bounded_top_k * 6),
+            current_model_id=query_vector.model_id,
         )
         result = {
             "ok": True,
@@ -475,6 +496,9 @@ class GraphRagService:
                 f"properties: {json.dumps(node.get('properties') or {}, ensure_ascii=False, sort_keys=True)}",
             ]
         )
+
+    def _current_model_id(self) -> str | None:
+        return self.embedder.model if self.embedder is not None else None
 
     def edge_embedding_text(self, edge: dict[str, Any]) -> str:
         source_node = self.store.get_node(str(edge.get("source_node_id") or ""))
