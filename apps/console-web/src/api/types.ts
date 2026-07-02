@@ -587,6 +587,29 @@ export interface GraphRagHealth {
   message: string;
 }
 
+export interface GraphEmbeddingRecord {
+  embedding_id: string;
+  model_id: string;
+  dimension: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  node_id?: string;
+  edge_id?: string;
+}
+
+export interface GraphEmbeddingStatus {
+  status: "missing" | "missing_current_model" | "stale" | "embedded" | string;
+  embedding_count: number;
+  embedded_count: number;
+  stale_count: number;
+  model_ids: string[];
+  current_model_id: string | null;
+  current_model_embedded: boolean;
+  missing_current_model: boolean;
+  latest_embedding_updated_at: string | null;
+}
+
 export interface GraphNode {
   node_id: string;
   name: string;
@@ -595,6 +618,8 @@ export interface GraphNode {
   source: string | null;
   created_at: string;
   updated_at: string;
+  embeddings?: GraphEmbeddingRecord[];
+  embedding_status?: GraphEmbeddingStatus;
 }
 
 export interface GraphEdge {
@@ -608,6 +633,8 @@ export interface GraphEdge {
   source: string | null;
   created_at: string;
   updated_at: string;
+  embeddings?: GraphEmbeddingRecord[];
+  embedding_status?: GraphEmbeddingStatus;
 }
 
 export interface GraphNodesResponse {
@@ -638,15 +665,7 @@ export interface GraphEdgeResponse {
   edge: GraphEdge;
   source_node: GraphNode | null;
   target_node: GraphNode | null;
-  embeddings: Array<{
-    embedding_id: string;
-    edge_id: string;
-    model_id: string;
-    dimension: number;
-    status: string;
-    created_at: string;
-    updated_at: string;
-  }>;
+  embeddings: GraphEmbeddingRecord[];
 }
 
 export interface GraphNodeNeighborsResponse {

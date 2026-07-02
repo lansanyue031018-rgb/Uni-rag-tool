@@ -506,6 +506,46 @@ function statusLabel(status: ModuleStatus): string {
   return statusLabels[status];
 }
 
+function graphEmbeddingStatusLabel(status?: string): string {
+  if (status === "embedded") {
+    return "已嵌入";
+  }
+  if (status === "stale") {
+    return "过期";
+  }
+  if (status === "missing_current_model") {
+    return "当前模型缺失";
+  }
+  if (status === "missing") {
+    return "未嵌入";
+  }
+  return status || "未知";
+}
+
+function graphEmbeddingStatusClass(status?: string): string {
+  if (status === "embedded") {
+    return "status-embedded";
+  }
+  if (status === "stale") {
+    return "status-stale";
+  }
+  if (status === "missing_current_model" || status === "missing") {
+    return "status-missing";
+  }
+  return "status-unknown";
+}
+
+function graphEmbeddingStatusSummary(
+  item: GraphNode | GraphEdge | null | undefined,
+): string {
+  const status = item?.embedding_status;
+  if (!status) {
+    return "embedding 状态未知";
+  }
+  const model = status.current_model_id ? ` / 当前模型 ${status.current_model_id}` : "";
+  return `${graphEmbeddingStatusLabel(status.status)}：已嵌入 ${status.embedded_count} / 过期 ${status.stale_count} / 总计 ${status.embedding_count}${model}`;
+}
+
 function stageForRagSection(section: string): string {
   if (section === "search") {
     return "retrieval";
@@ -1352,7 +1392,15 @@ async function submitStructuredGraphImport(): Promise<void> {
                 >
                   <span>{{ node.node_id }} / {{ node.type }}</span>
                   <strong>{{ node.name }}</strong>
-                  <small>{{ node.source ?? "unknown_source" }}</small>
+                  <small>
+                    <span
+                      class="graph-embedding-badge"
+                      :class="graphEmbeddingStatusClass(node.embedding_status?.status)"
+                    >
+                      {{ graphEmbeddingStatusLabel(node.embedding_status?.status) }}
+                    </span>
+                    {{ graphEmbeddingStatusSummary(node) }} / {{ node.source ?? "unknown_source" }}
+                  </small>
                 </button>
               </div>
               <p v-if="filteredGraphNodes.length === 0" class="empty-state">
@@ -1373,7 +1421,15 @@ async function submitStructuredGraphImport(): Promise<void> {
                 >
                   <span>{{ edge.source_node_id }} -[{{ edge.relation_type }}]-> {{ edge.target_node_id }}</span>
                   <strong>{{ edge.edge_id }}</strong>
-                  <small>{{ edge.evidence ?? "无 evidence" }}</small>
+                  <small>
+                    <span
+                      class="graph-embedding-badge"
+                      :class="graphEmbeddingStatusClass(edge.embedding_status?.status)"
+                    >
+                      {{ graphEmbeddingStatusLabel(edge.embedding_status?.status) }}
+                    </span>
+                    {{ graphEmbeddingStatusSummary(edge) }} / {{ edge.evidence ?? "无 evidence" }}
+                  </small>
                 </button>
               </div>
               <p v-if="filteredGraphEdges.length === 0" class="empty-state">
@@ -1598,7 +1654,25 @@ async function submitStructuredGraphImport(): Promise<void> {
               <div v-if="selectedGraphNode" class="connector-meta">
                 <span>创建时间：{{ selectedGraphNode.created_at }}</span>
                 <span>更新时间：{{ selectedGraphNode.updated_at }}</span>
+                <span>
+                  embedding：{{ graphEmbeddingStatusSummary(selectedGraphNode) }}
+                </span>
+                <span>
+                  相关边：入边 {{ selectedGraphNeighbors?.count.incoming_edges ?? 0 }} /
+                  出边 {{ selectedGraphNeighbors?.count.outgoing_edges ?? 0 }}
+                </span>
                 <span>属性（properties）：{{ JSON.stringify(selectedGraphNode.properties) }}</span>
+              </div>
+              <div
+                v-if="selectedGraphNode?.embeddings?.length"
+                class="capability-list graph-embedding-list"
+              >
+                <span
+                  v-for="embedding in selectedGraphNode.embeddings"
+                  :key="embedding.embedding_id"
+                >
+                  {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
+                </span>
               </div>
               <p v-if="graphBrowseMessage" class="rag-message error">
                 {{ graphBrowseMessage }}
@@ -1620,7 +1694,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                 >
                   <span>{{ node.node_id }} / {{ node.type }}</span>
                   <strong>{{ node.name }}</strong>
-                  <small>{{ node.source ?? "unknown_source" }}</small>
+                  <small>{{ graphEmbeddingStatusSummary(node) }} / {{ node.source ?? "unknown_source" }}</small>
                 </button>
               </div>
             </article>
@@ -1762,7 +1836,18 @@ async function submitStructuredGraphImport(): Promise<void> {
                   <span>confidence：{{ selectedGraphEdge.edge.confidence ?? "未设置" }}</span>
                   <span>source：{{ selectedGraphEdge.edge.source ?? "unknown_source" }}</span>
                   <span>properties：{{ JSON.stringify(selectedGraphEdge.edge.properties) }}</span>
-                  <span>embeddings：{{ selectedGraphEdge.embeddings.length }}</span>
+                  <span>embedding：{{ graphEmbeddingStatusSummary(selectedGraphEdge.edge) }}</span>
+                </div>
+                <div
+                  v-if="selectedGraphEdge.embeddings.length"
+                  class="capability-list graph-embedding-list"
+                >
+                  <span
+                    v-for="embedding in selectedGraphEdge.embeddings"
+                    :key="embedding.embedding_id"
+                  >
+                    {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
+                  </span>
                 </div>
               </template>
               <p v-else>

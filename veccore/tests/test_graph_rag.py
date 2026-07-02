@@ -418,9 +418,22 @@ class GraphRagApiTests(unittest.TestCase):
                     ],
                 )
 
+                before_nodes = service.list_nodes()
+                before_edges = service.list_edges()
+                self.assertEqual(
+                    "missing_current_model",
+                    before_nodes["nodes"][0]["embedding_status"]["status"],
+                )
+                self.assertEqual(
+                    "missing_current_model",
+                    before_edges["edges"][0]["embedding_status"]["status"],
+                )
+
                 reindex = service.reindex_embeddings(scope="all")
                 job = wait_for_graph_job(service, reindex["job"]["job_id"])
                 search = service.search(query="sqlite", top_k=3)
+                after_nodes = service.list_nodes()
+                after_edges = service.list_edges()
 
                 self.assertTrue(reindex["ok"])
                 self.assertEqual("completed", job["status"])
@@ -428,6 +441,14 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(1, job["processed_edges"])
                 self.assertEqual(2, service.health()["store"]["counts"]["node_embeddings"])
                 self.assertEqual(1, service.health()["store"]["counts"]["edge_embeddings"])
+                self.assertEqual(
+                    "embedded",
+                    after_nodes["nodes"][0]["embedding_status"]["status"],
+                )
+                self.assertFalse(
+                    after_nodes["nodes"][0]["embedding_status"]["missing_current_model"]
+                )
+                self.assertEqual(1, after_edges["edges"][0]["embedding_status"]["embedded_count"])
                 self.assertTrue(search["ok"])
                 self.assertEqual("graph_vector_retriever", search["retriever_id"])
                 self.assertGreaterEqual(len(search["hits"]), 1)
@@ -441,6 +462,21 @@ class GraphRagApiTests(unittest.TestCase):
                     "edge_store_unirag",
                     {edge["edge_id"] for edge in search["subgraph"]["edges"]},
                 )
+
+                service.import_structured(
+                    source="graph-search-test-update",
+                    nodes=[
+                        {
+                            "node_id": "node_sqlite",
+                            "name": "SQLite Graph Store Updated",
+                            "type": "database",
+                        }
+                    ],
+                    edges=[],
+                )
+                stale_node = service.get_node("node_sqlite")
+                self.assertIsNotNone(stale_node)
+                self.assertEqual("stale", stale_node["embedding_status"]["status"])
             finally:
                 service.close()
 
@@ -461,7 +497,6 @@ class GraphRagApiTests(unittest.TestCase):
                     "/api/graph-rag/embeddings/reindex",
                     json={"scope": "all"},
                 )
-                edge = client.get("/api/graph-rag/edges/edge_ada_unirag")
 
                 self.assertEqual(200, reindex.status_code)
                 self.assertTrue(reindex.json()["ok"])
@@ -471,6 +506,7 @@ class GraphRagApiTests(unittest.TestCase):
                     "/api/graph-rag/search",
                     json={"query": "Ada", "top_k": 2},
                 )
+                edge = client.get("/api/graph-rag/edges/edge_ada_unirag")
                 self.assertEqual(200, jobs.status_code)
                 self.assertEqual("completed", jobs.json()["jobs"][0]["status"])
                 self.assertEqual(200, search.status_code)
@@ -481,6 +517,9 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(200, edge.status_code)
                 self.assertEqual("edge_ada_unirag", edge.json()["edge"]["edge_id"])
                 self.assertEqual("person_ada", edge.json()["source_node"]["node_id"])
+                self.assertEqual("embedded", edge.json()["edge"]["embedding_status"]["status"])
+                self.assertEqual(1, edge.json()["edge"]["embedding_status"]["embedded_count"])
+                self.assertEqual(1, len(edge.json()["embeddings"]))
             finally:
                 service.close()
 
