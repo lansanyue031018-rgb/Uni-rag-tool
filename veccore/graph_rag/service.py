@@ -19,6 +19,7 @@ from veccore.rag.config import RagRuntimeConfig
 
 from .config import GraphRagRuntimeConfig
 from .store import SQLiteGraphRagStore
+from .wordbook_json import parse_wordbook_json
 
 CSV_NODE_FIELDS = ("node_id", "name", "type", "properties_json")
 CSV_EDGE_FIELDS = (
@@ -80,6 +81,10 @@ class GraphRagService:
                     "id": "structured_graph_importer",
                     "status": "experimental",
                 },
+                "wordbook_json_parser": {
+                    "id": "wordbook_json_parser",
+                    "status": "experimental",
+                },
                 "semantic_segmenter": {
                     "id": "graph_semantic_segmenter",
                     "status": "coming_soon",
@@ -120,6 +125,31 @@ class GraphRagService:
         if not nodes and not edges:
             raise ValueError("nodes or edges must be provided")
         return self.store.import_structured(nodes=nodes, edges=edges, source=source)
+
+    def import_wordbook_json(
+        self,
+        *,
+        payload: dict[str, Any],
+        source: str = "wordbook_json_import",
+    ) -> dict[str, Any]:
+        parsed = parse_wordbook_json(payload)
+        result = self.import_structured(
+            nodes=parsed["nodes"],
+            edges=parsed["edges"],
+            source=source,
+        )
+        result["parser_id"] = "wordbook_json_parser"
+        result["report"] = {
+            "nodes": {
+                "total": len(parsed["nodes"]),
+                "types": parsed["report"]["node_types"],
+            },
+            "edges": {
+                "total": len(parsed["edges"]),
+                "types": parsed["report"]["edge_types"],
+            },
+        }
+        return result
 
     def import_csv(
         self,

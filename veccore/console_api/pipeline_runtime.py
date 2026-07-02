@@ -19,7 +19,7 @@ from .rag import get_default_rag_service
 
 
 class PipelineIngestBody(BaseModel):
-    import_type: Literal["message", "csv", "structured"] = "message"
+    import_type: Literal["message", "csv", "structured", "wordbook_json"] = "message"
     content: str | None = None
     source: str = "console-web"
     role: str = "user"
@@ -29,6 +29,7 @@ class PipelineIngestBody(BaseModel):
     edges_csv: str = ""
     nodes: list[dict[str, Any]] = Field(default_factory=list)
     edges: list[dict[str, Any]] = Field(default_factory=list)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 class PipelineSearchBody(BaseModel):
@@ -89,7 +90,13 @@ def create_pipeline_runtime_router(
     async def pipeline_ingest(body: PipelineIngestBody) -> dict[str, Any]:
         profile_id = configuration.active_profile_id
         if profile_id == "graph_rag":
-            if body.import_type == "structured":
+            if body.import_type == "wordbook_json":
+                payload = {
+                    "import_type": "wordbook_json",
+                    "source": body.source,
+                    "payload": body.payload,
+                }
+            elif body.import_type == "structured":
                 payload = {
                     "import_type": "structured",
                     "source": body.source,

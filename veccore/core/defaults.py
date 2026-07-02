@@ -192,6 +192,13 @@ def build_default_registry() -> ModuleRegistry:
             ["import", "nodes", "edges"],
         ),
         _implemented(
+            "wordbook_json_parser",
+            "Wordbook JSON Parser",
+            "chunking",
+            "Parses structured wordbook JSON into generic Graph RAG nodes, edges, and virtual paths.",
+            ["wordbook", "json", "graph", "virtual_path"],
+        ),
+        _implemented(
             "graph_vector_retriever",
             "Graph Vector Retriever",
             "retrieval",

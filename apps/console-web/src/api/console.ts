@@ -40,6 +40,8 @@ import type {
   RuntimeConfigResponse,
   VisualizationChunksResponse,
   VisualizationGraphResponse,
+  WordbookGraphImportPayload,
+  WordbookGraphImportResponse,
 } from "./types";
 
 function endpoint(baseUrl: string, path: string): string {
@@ -493,5 +495,16 @@ export function importCsvGraph(
     endpoint(baseUrl, "/api/pipeline/ingest"),
     "POST",
     { import_type: "csv", ...payload },
+  ).then(unwrapPipelineData);
+}
+
+export function importWordbookJsonGraph(
+  baseUrl: string,
+  payload: WordbookGraphImportPayload,
+): Promise<WordbookGraphImportResponse> {
+  return sendJson<PipelineExecutionResponse<WordbookGraphImportResponse>>(
+    endpoint(baseUrl, "/api/pipeline/ingest"),
+    "POST",
+    { import_type: "wordbook_json", ...payload },
   ).then(unwrapPipelineData);
 }

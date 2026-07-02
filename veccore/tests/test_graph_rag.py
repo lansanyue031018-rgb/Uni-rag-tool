@@ -25,6 +25,34 @@ EDGES_CSV = """edge_id,source_node_id,target_node_id,relation_type,evidence,conf
 edge_ada_unirag,person_ada,project_unirag,builds,Ada builds UniRAG.,0.9,"{""source"":""unit-test""}"
 """
 
+WORDBOOK_JSON = {
+    "source_app": "wordbook-unit-test",
+    "wordbook": {"id": "wb_demo", "name": "Demo Wordbook"},
+    "units": [
+        {
+            "id": "unit_001",
+            "name": "Unit 1",
+            "entries": [
+                {
+                    "entry_id": "entry_abandon",
+                    "word": "abandon",
+                    "hidden_word": "a____on",
+                    "part_of_speech": "verb",
+                    "senses": ["to leave behind", "to give up"],
+                    "extra_meanings": ["with complete lack of restraint"],
+                    "examples": [
+                        {
+                            "text": "He abandoned the plan.",
+                            "translation": "He gave up the plan.",
+                        }
+                    ],
+                    "tags": ["core", "verb"],
+                }
+            ],
+        }
+    ],
+}
+
 
 def wait_for_graph_job(service: GraphRagService, job_id: str) -> dict[str, object]:
     deadline = time.monotonic() + 5
@@ -177,6 +205,54 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(0, updated["report"]["nodes"]["inserted"])
                 self.assertEqual(2, updated["report"]["nodes"]["updated"])
                 self.assertEqual("Ada Updated", service.get_node("person_ada")["name"])
+            finally:
+                service.close()
+
+    def test_wordbook_json_import_writes_generic_graph_nodes_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                imported = service.import_wordbook_json(
+                    payload=WORDBOOK_JSON,
+                    source="wordbook-json-test",
+                )
+                nodes = service.list_nodes(limit=50)
+                edges = service.list_edges(limit=50)
+
+                self.assertTrue(imported["ok"])
+                self.assertEqual("wordbook_json_parser", imported["parser_id"])
+                self.assertEqual("completed", imported["job"]["status"])
+                self.assertEqual(11, imported["job"]["node_count"])
+                self.assertEqual(10, imported["job"]["edge_count"])
+                self.assertEqual(11, nodes["count"])
+                self.assertEqual(10, edges["count"])
+                self.assertEqual(
+                    {
+                        "Wordbook",
+                        "Unit",
+                        "WordEntry",
+                        "Word",
+                        "HiddenWord",
+                        "Sense",
+                        "ExtraMeaning",
+                        "Example",
+                        "Tag",
+                    },
+                    {node["type"] for node in nodes["nodes"]},
+                )
+                self.assertIn(
+                    "has_hidden_word",
+                    {edge["relation_type"] for edge in edges["edges"]},
+                )
+                self.assertTrue(
+                    all(node["properties"].get("domain") == "wordbook" for node in nodes["nodes"])
+                )
+                self.assertTrue(
+                    any(
+                        str(node["properties"].get("virtual_path", "")).endswith("/abandon")
+                        for node in nodes["nodes"]
+                    )
+                )
             finally:
                 service.close()
 
