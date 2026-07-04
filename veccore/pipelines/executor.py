@@ -161,6 +161,8 @@ class PipelineExecutor:
         profile_id = self.configuration.active_profile_id
         if profile_id == "graph_rag":
             if surface == "ingest":
+                if payload.get("import_type") == "wordbook_json":
+                    return "wordbook_json_parser"
                 if payload.get("import_type") == "structured":
                     return "structured_graph_importer"
                 return "csv_graph_importer"

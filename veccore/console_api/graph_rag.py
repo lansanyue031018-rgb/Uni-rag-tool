@@ -42,6 +42,11 @@ class CsvGraphImportBody(BaseModel):
     edges_csv: str = ""
 
 
+class WordbookJsonGraphImportBody(BaseModel):
+    source: str = "wordbook_json_import"
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
 class GraphSearchBody(BaseModel):
     query: str
     top_k: int = Field(default=5, ge=1, le=20)
@@ -177,5 +182,23 @@ def create_graph_rag_router(
             edges_csv=body.edges_csv,
             source=body.source,
         )
+
+    @router.post("/graph-rag/import/wordbook-json")
+    async def graph_rag_import_wordbook_json(
+        body: WordbookJsonGraphImportBody,
+    ) -> dict[str, object]:
+        try:
+            return service_factory().import_wordbook_json(
+                payload=body.payload,
+                source=body.source,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "INVALID_WORDBOOK_GRAPH_IMPORT",
+                    "message": str(exc),
+                },
+            ) from exc
 
     return router

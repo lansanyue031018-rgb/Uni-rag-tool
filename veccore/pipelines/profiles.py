@@ -246,6 +246,7 @@ def build_graph_rag_profile() -> PipelineProfile:
                 "primary_endpoints": [
                     "POST /api/graph-rag/import/csv",
                     "POST /api/graph-rag/import/structured",
+                    "POST /api/graph-rag/import/wordbook-json",
                 ],
             },
             "management": {
@@ -294,6 +295,14 @@ def build_graph_rag_profile() -> PipelineProfile:
                         "Imports structured JSON nodes and edges.",
                         ("json", "nodes", "edges"),
                     ),
+                    _module(
+                        "wordbook_json_parser",
+                        "Wordbook JSON Parser",
+                        "experimental",
+                        "veccore.pipelines.graph_rag.import_wordbook_json",
+                        "Parses wordbook JSON into generic Graph RAG nodes and edges.",
+                        ("json", "wordbook", "nodes", "edges", "virtual_path"),
+                    ),
                 ),
                 10,
             ),
@@ -309,6 +318,14 @@ def build_graph_rag_profile() -> PipelineProfile:
                         "veccore.pipelines.graph_rag.structured_table_no_segmentation",
                         "Structured node/edge tables do not need fixed text chunking.",
                         ("structured", "passthrough"),
+                    ),
+                    _module(
+                        "wordbook_json_parser",
+                        "Wordbook JSON Parser",
+                        "experimental",
+                        "veccore.pipelines.graph_rag.import_wordbook_json",
+                        "Structured wordbook JSON is parsed into graph nodes and edges before embedding.",
+                        ("json", "wordbook", "virtual_path"),
                     ),
                     _module(
                         "graph_semantic_segmenter",

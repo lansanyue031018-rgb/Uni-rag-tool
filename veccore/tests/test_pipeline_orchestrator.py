@@ -18,7 +18,7 @@ from veccore.pipelines.executor import PipelineExecutor
 from veccore.pipelines.registry import PipelineConfiguration, PipelineRegistry, build_default_pipeline_registry
 from veccore.pipelines.stages import PipelineProfile, StageModule
 from veccore.rag.service import RagService
-from veccore.tests.test_graph_rag import EDGES_CSV, NODES_CSV
+from veccore.tests.test_graph_rag import EDGES_CSV, NODES_CSV, WORDBOOK_JSON
 from veccore.tests.test_graph_rag import wait_for_graph_job
 from veccore.tests.test_rag_runtime import FakeEmbedder
 from veccore.vectorstores.sqlite_blob import SQLiteBlobVectorStore
@@ -116,6 +116,14 @@ class PipelineOrchestratorTests(unittest.TestCase):
                         "edges_csv": EDGES_CSV,
                     },
                 )
+                wordbook_imported = client.post(
+                    "/api/pipeline/ingest",
+                    json={
+                        "import_type": "wordbook_json",
+                        "source": "pipeline-wordbook-json-test",
+                        "payload": WORDBOOK_JSON,
+                    },
+                )
                 nodes = client.get("/api/pipeline/manage?resource=nodes")
                 edges = client.get("/api/pipeline/manage?resource=edges")
                 memory = client.get("/api/pipeline/memory?node_id=person_ada")
@@ -139,10 +147,13 @@ class PipelineOrchestratorTests(unittest.TestCase):
                 self.assertEqual("graph_rag", imported.json()["profile_id"])
                 self.assertEqual("csv_graph_importer", imported.json()["module_id"])
                 self.assertEqual(2, imported.json()["data"]["report"]["nodes"]["inserted"])
+                self.assertEqual(200, wordbook_imported.status_code)
+                self.assertEqual("wordbook_json_parser", wordbook_imported.json()["module_id"])
+                self.assertEqual(11, wordbook_imported.json()["data"]["report"]["nodes"]["total"])
                 self.assertEqual(200, nodes.status_code)
-                self.assertEqual(2, nodes.json()["data"]["count"])
+                self.assertEqual(13, nodes.json()["data"]["count"])
                 self.assertEqual(200, edges.status_code)
-                self.assertEqual(1, edges.json()["data"]["count"])
+                self.assertEqual(11, edges.json()["data"]["count"])
                 self.assertEqual(200, memory.status_code)
                 self.assertEqual("person_ada", memory.json()["data"]["center"]["node_id"])
                 self.assertEqual("graph_node_edge_embedding", reindex.json()["module_id"])

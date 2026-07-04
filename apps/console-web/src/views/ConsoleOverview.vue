@@ -22,6 +22,7 @@ import {
   fetchVisualizationGraph,
   importCsvGraph,
   importStructuredGraph,
+  importWordbookJsonGraph,
   reindexGraphEmbeddings,
   searchGraphRag,
   updateActiveStageModule,
@@ -89,6 +90,35 @@ const graphNodesCsvDraft = ref(sampleNodesCsv);
 const graphEdgesCsvDraft = ref(sampleEdgesCsv);
 const graphCsvImportMessage = ref("");
 const graphCsvImportErrors = ref<Array<{ line: number; field: string; message: string }>>([]);
+const sampleWordbookJson = `{
+  "source_app": "wordbook-export",
+  "wordbook": { "id": "wb_demo", "name": "Demo Wordbook" },
+  "units": [
+    {
+      "id": "unit_001",
+      "name": "Unit 1",
+      "entries": [
+        {
+          "entry_id": "entry_abandon",
+          "word": "abandon",
+          "hidden_word": "a____on",
+          "part_of_speech": "verb",
+          "senses": ["to leave behind", "to give up"],
+          "extra_meanings": ["with complete lack of restraint"],
+          "examples": [
+            {
+              "text": "He abandoned the plan.",
+              "translation": "He gave up the plan."
+            }
+          ],
+          "tags": ["core", "verb"]
+        }
+      ]
+    }
+  ]
+}`;
+const wordbookJsonDraft = ref(sampleWordbookJson);
+const wordbookJsonImportMessage = ref("");
 const selectedGraphNode = ref<GraphNode | null>(null);
 const selectedGraphEdge = ref<GraphEdgeResponse | null>(null);
 const selectedGraphNeighbors = ref<GraphNodeNeighborsResponse | null>(null);
@@ -670,6 +700,11 @@ function fillGraphCsvExample(): void {
   graphCsvImportErrors.value = [];
 }
 
+function fillWordbookJsonExample(): void {
+  wordbookJsonDraft.value = sampleWordbookJson;
+  wordbookJsonImportMessage.value = "Wordbook JSON example loaded.";
+}
+
 async function refreshGraphViews(): Promise<void> {
   await graphHealthQuery.refetch();
   await graphNodesQuery.refetch();
@@ -748,6 +783,29 @@ async function submitCsvGraphImport(): Promise<void> {
     `CSV 已导入：节点新增 ${result.report?.nodes.inserted ?? 0} / 更新 ${result.report?.nodes.updated ?? 0}，` +
     `边新增 ${result.report?.edges.inserted ?? 0} / 更新 ${result.report?.edges.updated ?? 0}。`;
   await refreshGraphViews();
+}
+
+async function submitWordbookJsonImport(): Promise<void> {
+  wordbookJsonImportMessage.value = "";
+  try {
+    const payload = JSON.parse(wordbookJsonDraft.value) as Record<string, unknown>;
+    const result = await importWordbookJsonGraph(runtimeConfig.apiBaseUrl, {
+      source: "webui-wordbook-json-import",
+      payload,
+    });
+    if (!result.ok) {
+      wordbookJsonImportMessage.value =
+        result.message ?? result.code ?? "Wordbook JSON import failed.";
+      return;
+    }
+    wordbookJsonImportMessage.value =
+      `Wordbook JSON imported: ${result.report?.nodes.total ?? result.job?.node_count ?? 0} nodes, ` +
+      `${result.report?.edges.total ?? result.job?.edge_count ?? 0} edges.`;
+    await refreshGraphViews();
+  } catch (error) {
+    wordbookJsonImportMessage.value =
+      error instanceof Error ? error.message : "Wordbook JSON import failed.";
+  }
 }
 
 async function selectGraphNode(nodeId: string): Promise<void> {
@@ -1166,6 +1224,33 @@ async function submitStructuredGraphImport(): Promise<void> {
             v-if="ragSection === 'ingest'"
             class="rag-admin-grid"
           >
+            <article class="rag-admin-card wide-card">
+              <span class="eyebrow">Wordbook JSON</span>
+              <h3>Parse wordbook JSON into Graph RAG nodes and edges</h3>
+              <p class="empty-state">
+                Internal Graph RAG parser module. It writes into graph-rag.db with
+                domain=wordbook and virtual_path metadata, then reuses graph embedding,
+                retrieval, and Memory Map.
+              </p>
+              <label class="graph-csv-field">
+                <span>wordbook_json</span>
+                <textarea
+                  v-model="wordbookJsonDraft"
+                  class="rag-textarea"
+                  rows="14"
+                  spellcheck="false"
+                />
+              </label>
+              <div class="panel-actions">
+                <ElButton type="primary" @click="submitWordbookJsonImport">
+                  Import Wordbook JSON
+                </ElButton>
+                <ElButton @click="fillWordbookJsonExample">
+                  Load example
+                </ElButton>
+                <span>{{ wordbookJsonImportMessage }}</span>
+              </div>
+            </article>
             <article class="rag-admin-card wide-card">
               <span class="eyebrow">CSV 表格导入</span>
               <h3>导入图节点和边（CSV）</h3>

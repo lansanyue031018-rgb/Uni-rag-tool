@@ -91,6 +91,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "list_chunk_view",
                 "graph_rag_store_sqlite",
                 "structured_graph_importer",
+                "wordbook_json_parser",
             }
         }
         self.assertEqual(
@@ -107,6 +108,7 @@ class ModuleRegistryTests(unittest.TestCase):
                 "list_chunk_view",
                 "graph_rag_store_sqlite",
                 "structured_graph_importer",
+                "wordbook_json_parser",
             },
             set(implemented),
         )

@@ -17,6 +17,16 @@ def import_csv(service: Any, context: Any | None = None, **payload: Any) -> dict
     return service.import_csv(**payload)
 
 
+def import_wordbook_json(
+    service: Any,
+    context: Any | None = None,
+    **payload: Any,
+) -> dict[str, object]:
+    payload.pop("surface", None)
+    payload.pop("import_type", None)
+    return service.import_wordbook_json(**payload)
+
+
 def structured_table_no_segmentation(payload: dict[str, object]) -> dict[str, object]:
     return {"ok": True, "segments": [payload], "segmenter_id": "structured_table_no_segmentation"}
 

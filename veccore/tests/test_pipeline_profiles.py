@@ -48,6 +48,18 @@ class PipelineProfileTests(unittest.TestCase):
         )
         graph_store_stage = next(stage for stage in graph_stages if stage["stage_id"] == "store")
         self.assertEqual("graph_rag_store_sqlite", graph_store_stage["selected_module_id"])
+        graph_ingest_stage = next(stage for stage in graph_stages if stage["stage_id"] == "ingest")
+        self.assertIn(
+            "wordbook_json_parser",
+            {module["module_id"] for module in graph_ingest_stage["modules"]},
+        )
+        graph_segmentation_stage = next(
+            stage for stage in graph_stages if stage["stage_id"] == "segmentation"
+        )
+        self.assertIn(
+            "wordbook_json_parser",
+            {module["module_id"] for module in graph_segmentation_stage["modules"]},
+        )
         vector_store_module = next(
             module
             for module in graph_store_stage["modules"]

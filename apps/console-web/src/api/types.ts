@@ -835,3 +835,22 @@ export interface CsvGraphImportResponse extends StructuredGraphImportResponse {
   };
   errors?: CsvGraphImportError[];
 }
+
+export interface WordbookGraphImportPayload {
+  source?: string;
+  payload: Record<string, unknown>;
+}
+
+export interface WordbookGraphImportResponse extends StructuredGraphImportResponse {
+  parser_id?: string;
+  report?: {
+    nodes: {
+      total: number;
+      types: string[];
+    };
+    edges: {
+      total: number;
+      types: string[];
+    };
+  };
+}
