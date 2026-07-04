@@ -53,6 +53,50 @@ WORDBOOK_JSON = {
     ],
 }
 
+LINKLINK_EXPORT_JSON = {
+    "exportVersion": "unit-test",
+    "dictionary": {
+        "dictName": "Command Tips",
+        "words": [
+            {
+                "word": "unirag",
+                "linkKey": "main-link-1",
+                "definition": (
+                    '<p>Use <span data-link-word-key="hidden-link-1" '
+                    'data-link-display-text="sqlite mcp" '
+                    'data-link-scope="linkplus-hidden">sqlite mcp</span>.</p>'
+                ),
+                "example": (
+                    '<p><span data-extra-word="self build" '
+                    'data-extra-def="<b>local notes</b>">self build</span></p>'
+                ),
+            }
+        ],
+    },
+    "linkedHiddenDictionaries": [
+        {
+            "dictName": "Command Tips Hidden",
+            "hiddenKind": "linklink_plus",
+            "words": [
+                {
+                    "word": "sqlite mcp",
+                    "linkKey": "hidden-link-1",
+                    "definition": (
+                        '<p>See <span data-link-word-key="hidden-link-2" '
+                        'data-link-display-text="vector table" '
+                        'data-link-scope="linkplus-hidden">vector table</span>.</p>'
+                    ),
+                },
+                {
+                    "word": "vector table",
+                    "linkKey": "hidden-link-2",
+                    "definition": "<p>Stores graph vectors.</p>",
+                },
+            ],
+        }
+    ],
+}
+
 
 def wait_for_graph_job(service: GraphRagService, job_id: str) -> dict[str, object]:
     deadline = time.monotonic() + 5
@@ -252,6 +296,67 @@ class GraphRagApiTests(unittest.TestCase):
                         str(node["properties"].get("virtual_path", "")).endswith("/abandon")
                         for node in nodes["nodes"]
                     )
+                )
+            finally:
+                service.close()
+
+    def test_linklink_export_import_uses_link_keys_and_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                imported = service.import_wordbook_json(
+                    payload=LINKLINK_EXPORT_JSON,
+                    source="linklink-export-test",
+                )
+                nodes = service.list_nodes(limit=50)
+                edges = service.list_edges(limit=50)
+
+                self.assertTrue(imported["ok"])
+                self.assertEqual("wordbook_json_parser", imported["parser_id"])
+                self.assertEqual(6, imported["job"]["node_count"])
+                self.assertEqual(7, imported["job"]["edge_count"])
+                self.assertEqual(
+                    {
+                        "Dictionary",
+                        "HiddenDictionary",
+                        "WordEntry",
+                        "ExtraMeaning",
+                    },
+                    {node["type"] for node in nodes["nodes"]},
+                )
+                entry_nodes = {
+                    node["properties"].get("linkKey"): node
+                    for node in nodes["nodes"]
+                    if node["type"] == "WordEntry"
+                }
+                self.assertEqual(
+                    {"main-link-1", "hidden-link-1", "hidden-link-2"},
+                    set(entry_nodes),
+                )
+                self.assertTrue(entry_nodes["hidden-link-1"]["properties"]["is_hidden_entry"])
+                link_edges = [
+                    edge for edge in edges["edges"] if edge["relation_type"] == "linklink_plus"
+                ]
+                self.assertEqual(2, len(link_edges))
+                self.assertTrue(
+                    any(
+                        edge["properties"].get("from_link_key") == "main-link-1"
+                        and edge["properties"].get("to_link_key") == "hidden-link-1"
+                        and edge["properties"].get("edge_label") == "sqlite mcp"
+                        for edge in link_edges
+                    )
+                )
+                self.assertTrue(
+                    any(
+                        edge["properties"].get("from_link_key") == "hidden-link-1"
+                        and edge["properties"].get("to_link_key") == "hidden-link-2"
+                        and edge["properties"].get("edge_label") == "vector table"
+                        for edge in link_edges
+                    )
+                )
+                self.assertIn(
+                    "has_extra_meaning",
+                    {edge["relation_type"] for edge in edges["edges"]},
                 )
             finally:
                 service.close()
