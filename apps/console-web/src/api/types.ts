@@ -660,12 +660,47 @@ export interface GraphNodeResponse {
   node: GraphNode;
 }
 
+export interface GraphNodeUpdatePayload {
+  name?: string;
+  type?: string;
+  properties?: Record<string, unknown>;
+}
+
+export interface GraphNodeDeleteResponse {
+  ok: boolean;
+  deleted_node_id: string;
+  deleted_node: GraphNode;
+  deleted_edge_count: number;
+  message?: string;
+}
+
 export interface GraphEdgeResponse {
   ok: boolean;
   edge: GraphEdge;
   source_node: GraphNode | null;
   target_node: GraphNode | null;
   embeddings: GraphEmbeddingRecord[];
+}
+
+export interface GraphEdgeUpdatePayload {
+  source_node_id?: string;
+  target_node_id?: string;
+  relation_type?: string;
+  evidence?: string | null;
+  confidence?: number | null;
+  properties?: Record<string, unknown>;
+}
+
+export interface GraphEdgeUpdateResponse {
+  ok: boolean;
+  edge: GraphEdge;
+}
+
+export interface GraphEdgeDeleteResponse {
+  ok: boolean;
+  deleted_edge_id: string;
+  deleted_edge: GraphEdge;
+  message?: string;
 }
 
 export interface GraphNodeNeighborsResponse {

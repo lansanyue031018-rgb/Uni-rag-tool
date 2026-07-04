@@ -20,6 +20,12 @@ class GraphNodeBody(BaseModel):
     properties: dict[str, Any] = Field(default_factory=dict)
 
 
+class GraphNodePatchBody(BaseModel):
+    name: str | None = None
+    type: str | None = None
+    properties: dict[str, Any] | None = None
+
+
 class GraphEdgeBody(BaseModel):
     edge_id: str | None = None
     source_node_id: str
@@ -28,6 +34,15 @@ class GraphEdgeBody(BaseModel):
     evidence: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphEdgePatchBody(BaseModel):
+    source_node_id: str | None = None
+    target_node_id: str | None = None
+    relation_type: str | None = None
+    evidence: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    properties: dict[str, Any] | None = None
 
 
 class StructuredGraphImportBody(BaseModel):
@@ -87,6 +102,46 @@ def create_graph_rag_router(
             )
         return {"ok": True, "node": node}
 
+    @router.patch("/graph-rag/nodes/{node_id}")
+    async def graph_rag_update_node(
+        node_id: str,
+        body: GraphNodePatchBody,
+    ) -> dict[str, object]:
+        try:
+            node = service_factory().update_node(
+                node_id,
+                name=body.name,
+                type=body.type,
+                properties=body.properties,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "INVALID_GRAPH_NODE_UPDATE", "message": str(exc)},
+            ) from exc
+        if node is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_NODE_NOT_FOUND",
+                    "message": f"Graph node '{node_id}' was not found.",
+                },
+            )
+        return {"ok": True, "node": node}
+
+    @router.delete("/graph-rag/nodes/{node_id}")
+    async def graph_rag_delete_node(node_id: str) -> dict[str, object]:
+        result = service_factory().delete_node(node_id)
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_NODE_NOT_FOUND",
+                    "message": f"Graph node '{node_id}' was not found.",
+                },
+            )
+        return result
+
     @router.get("/graph-rag/nodes/{node_id}/neighbors")
     async def graph_rag_node_neighbors(
         node_id: str,
@@ -124,6 +179,49 @@ def create_graph_rag_router(
                 },
             )
         return detail
+
+    @router.patch("/graph-rag/edges/{edge_id}")
+    async def graph_rag_update_edge(
+        edge_id: str,
+        body: GraphEdgePatchBody,
+    ) -> dict[str, object]:
+        try:
+            edge = service_factory().update_edge(
+                edge_id,
+                source_node_id=body.source_node_id,
+                target_node_id=body.target_node_id,
+                relation_type=body.relation_type,
+                evidence=body.evidence,
+                confidence=body.confidence,
+                properties=body.properties,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "INVALID_GRAPH_EDGE_UPDATE", "message": str(exc)},
+            ) from exc
+        if edge is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_EDGE_NOT_FOUND",
+                    "message": f"Graph edge '{edge_id}' was not found.",
+                },
+            )
+        return {"ok": True, "edge": edge}
+
+    @router.delete("/graph-rag/edges/{edge_id}")
+    async def graph_rag_delete_edge(edge_id: str) -> dict[str, object]:
+        result = service_factory().delete_edge(edge_id)
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "GRAPH_EDGE_NOT_FOUND",
+                    "message": f"Graph edge '{edge_id}' was not found.",
+                },
+            )
+        return result
 
     @router.post("/graph-rag/embeddings/reindex")
     async def graph_rag_reindex_embeddings(

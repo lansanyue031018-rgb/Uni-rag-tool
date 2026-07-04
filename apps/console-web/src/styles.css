@@ -552,6 +552,28 @@ code {
   background: #f6e8e6;
 }
 
+.module-pill-button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: #53645b;
+  background: #edf0e9;
+  cursor: pointer;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+}
+
+.module-pill-button.active {
+  border-color: var(--green);
+  color: var(--green-dark);
+  background: #e2f1e6;
+}
+
+.module-pill-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .pipeline-stage-grid .module-card {
   min-height: 220px;
 }

@@ -385,6 +385,167 @@ class SQLiteGraphRagStore:
         )
         return self.get_edge(edge_id)
 
+    def update_node(
+        self,
+        node_id: str,
+        *,
+        name: str | None = None,
+        node_type: str | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        existing = self.get_node(node_id)
+        if existing is None:
+            return None
+        clean_name = str(name).strip() if name is not None else str(existing["name"])
+        clean_type = str(node_type).strip() if node_type is not None else str(existing["type"])
+        if not clean_name:
+            raise ValueError("node.name must be non-empty")
+        if not clean_type:
+            raise ValueError("node.type must be non-empty")
+        clean_properties = properties if properties is not None else existing["properties"]
+        now = utc_now()
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE graph_nodes
+                    SET name = ?, type = ?, properties_json = ?, updated_at = ?
+                    WHERE node_id = ?
+                    """,
+                    (clean_name, clean_type, _json_dump(clean_properties), now, node_id),
+                )
+                self._conn.execute(
+                    """
+                    UPDATE graph_node_embeddings
+                    SET status = 'stale', updated_at = ?
+                    WHERE node_id = ? AND status = 'embedded'
+                    """,
+                    (now, node_id),
+                )
+                self._conn.execute(
+                    """
+                    UPDATE graph_edge_embeddings
+                    SET status = 'stale', updated_at = ?
+                    WHERE edge_id IN (
+                        SELECT edge_id FROM graph_edges
+                        WHERE source_node_id = ? OR target_node_id = ?
+                    )
+                    AND status = 'embedded'
+                    """,
+                    (now, node_id, node_id),
+                )
+        return self.get_node(node_id)
+
+    def delete_node(self, node_id: str) -> dict[str, Any] | None:
+        existing = self.get_node(node_id)
+        if existing is None:
+            return None
+        with self._conn_lock:
+            related_edge_count = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM graph_edges
+                WHERE source_node_id = ? OR target_node_id = ?
+                """,
+                (node_id, node_id),
+            ).fetchone()[0]
+            with self._conn:
+                self._conn.execute("DELETE FROM graph_nodes WHERE node_id = ?", (node_id,))
+        return {
+            "ok": True,
+            "deleted_node": existing,
+            "deleted_node_id": node_id,
+            "deleted_edge_count": int(related_edge_count),
+            "message": "Graph node deleted with related edges and embeddings.",
+        }
+
+    def update_edge(
+        self,
+        edge_id: str,
+        *,
+        source_node_id: str | None = None,
+        target_node_id: str | None = None,
+        relation_type: str | None = None,
+        evidence: str | None = None,
+        confidence: float | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        existing = self.get_edge(edge_id)
+        if existing is None:
+            return None
+        clean_source_id = (
+            str(source_node_id).strip()
+            if source_node_id is not None
+            else str(existing["source_node_id"])
+        )
+        clean_target_id = (
+            str(target_node_id).strip()
+            if target_node_id is not None
+            else str(existing["target_node_id"])
+        )
+        clean_relation = (
+            str(relation_type).strip()
+            if relation_type is not None
+            else str(existing["relation_type"])
+        )
+        if not clean_source_id or not clean_target_id or not clean_relation:
+            raise ValueError(
+                "edge.source_node_id, edge.target_node_id, and edge.relation_type must be non-empty"
+            )
+        if self.get_node(clean_source_id) is None or self.get_node(clean_target_id) is None:
+            raise ValueError("edge source_node_id and target_node_id must reference existing nodes")
+        clean_properties = properties if properties is not None else existing["properties"]
+        clean_evidence = evidence if evidence is not None else existing["evidence"]
+        clean_confidence = confidence if confidence is not None else existing["confidence"]
+        now = utc_now()
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE graph_edges
+                    SET source_node_id = ?,
+                        target_node_id = ?,
+                        relation_type = ?,
+                        evidence = ?,
+                        confidence = ?,
+                        properties_json = ?,
+                        updated_at = ?
+                    WHERE edge_id = ?
+                    """,
+                    (
+                        clean_source_id,
+                        clean_target_id,
+                        clean_relation,
+                        clean_evidence,
+                        float(clean_confidence) if clean_confidence is not None else None,
+                        _json_dump(clean_properties),
+                        now,
+                        edge_id,
+                    ),
+                )
+                self._conn.execute(
+                    """
+                    UPDATE graph_edge_embeddings
+                    SET status = 'stale', updated_at = ?
+                    WHERE edge_id = ? AND status = 'embedded'
+                    """,
+                    (now, edge_id),
+                )
+        return self.get_edge(edge_id)
+
+    def delete_edge(self, edge_id: str) -> dict[str, Any] | None:
+        existing = self.get_edge(edge_id)
+        if existing is None:
+            return None
+        with self._conn_lock:
+            with self._conn:
+                self._conn.execute("DELETE FROM graph_edges WHERE edge_id = ?", (edge_id,))
+        return {
+            "ok": True,
+            "deleted_edge": existing,
+            "deleted_edge_id": edge_id,
+            "message": "Graph edge deleted with related embeddings.",
+        }
+
     def get_node(
         self,
         node_id: str,
