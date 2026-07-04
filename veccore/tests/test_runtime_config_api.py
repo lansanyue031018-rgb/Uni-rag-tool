@@ -41,8 +41,15 @@ class RuntimeConfigApiTests(unittest.TestCase):
                 for field in payload["fields"]
                 if field["name"] == "VECCORE_EMBEDDING_API_KEY"
             )
+            model_field = next(
+                field
+                for field in payload["fields"]
+                if field["name"] == "VECCORE_EMBEDDING_MODEL"
+            )
             self.assertTrue(key_field["has_value"])
             self.assertEqual("sk-a...wxyz", key_field["value"])
+            self.assertIn("openai_compatible_embedding", model_field["module_ids"])
+            self.assertIn("graph_node_edge_embedding", model_field["module_ids"])
             self.assertNotIn("abcdefghijklmnopqrstuvwxyz", str(payload))
 
     def test_runtime_config_patch_writes_allowed_values(self) -> None:

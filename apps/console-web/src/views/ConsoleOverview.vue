@@ -20,11 +20,15 @@ import {
   fetchRuntimeConfig,
   fetchVisualizationChunks,
   fetchVisualizationGraph,
+  deleteGraphEdge,
+  deleteGraphNode,
   importCsvGraph,
   importStructuredGraph,
   importWordbookJsonGraph,
   reindexGraphEmbeddings,
   searchGraphRag,
+  updateGraphEdge,
+  updateGraphNode,
   updateActiveStageModule,
   updateActivePipeline,
   updateRuntimeConfig,
@@ -129,6 +133,16 @@ const selectedGraphNode = ref<GraphNode | null>(null);
 const selectedGraphEdge = ref<GraphEdgeResponse | null>(null);
 const selectedGraphNeighbors = ref<GraphNodeNeighborsResponse | null>(null);
 const graphBrowseMessage = ref("");
+const graphManageMessage = ref("");
+const graphNodeEditDraft = ref({ name: "", type: "", propertiesJson: "{}" });
+const graphEdgeEditDraft = ref({
+  sourceNodeId: "",
+  targetNodeId: "",
+  relationType: "",
+  evidence: "",
+  confidence: "",
+  propertiesJson: "{}",
+});
 const graphSearchQuery = ref("Graph RAG");
 const graphSearchTopK = ref(5);
 const graphSearchResult = ref<GraphSearchResponse | null>(null);
@@ -488,6 +502,33 @@ const compatibleStageModules = computed(
     ) ?? [],
 );
 
+function stageModuleCards(stageId: string): ModuleCard[] {
+  return (
+    activePipeline.value?.stages
+      .filter((stage) => stage.stage_id === stageId)
+      .flatMap((stage) =>
+        stage.modules
+          .filter((module) => module.compatible)
+          .map((module) =>
+            moduleCardFromStageModule(
+              module,
+              stage.stage_id,
+              stage.name,
+              stage.selected_module_id,
+            ),
+          ),
+      ) ?? []
+  );
+}
+
+const graphSegmentationModules = computed(() =>
+  stageModuleCards("segmentation"),
+);
+
+const graphEmbeddingModules = computed(() =>
+  stageModuleCards("embedding"),
+);
+
 const visiblePipelineModules = computed<ModuleCard[]>(
   () =>
     activePipeline.value?.stages.flatMap((stage) =>
@@ -711,6 +752,14 @@ function fillWordbookJsonExample(): void {
   wordbookJsonImportMessage.value = "Wordbook JSON example loaded.";
 }
 
+function parseJsonObjectDraft(text: string, label: string): Record<string, unknown> {
+  const parsed = JSON.parse(text || "{}") as unknown;
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+    throw new Error(`${label} 必须是 JSON object。`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 async function refreshGraphViews(): Promise<void> {
   await graphHealthQuery.refetch();
   await graphNodesQuery.refetch();
@@ -734,6 +783,13 @@ async function reindexGraph(): Promise<void> {
   graphReindexMessage.value = `图嵌入后台任务已创建：${result.job?.job_id ?? "unknown job"}。`;
   await graphEmbeddingJobsQuery.refetch();
   await graphHealthQuery.refetch();
+}
+
+async function reindexGraphFromIngest(): Promise<void> {
+  graphReindexScope.value = "all";
+  await reindexGraph();
+  wordbookJsonImportMessage.value =
+    graphReindexMessage.value || "已请求生成 Graph 节点/边嵌入。";
 }
 
 async function searchGraph(): Promise<void> {
@@ -824,6 +880,11 @@ async function selectGraphNode(nodeId: string): Promise<void> {
     ]);
     selectedGraphNode.value = nodeResult.node;
     selectedGraphNeighbors.value = neighborsResult;
+    graphNodeEditDraft.value = {
+      name: nodeResult.node.name,
+      type: nodeResult.node.type,
+      propertiesJson: JSON.stringify(nodeResult.node.properties ?? {}, null, 2),
+    };
   } catch (error) {
     selectedGraphNode.value = null;
     selectedGraphNeighbors.value = null;
@@ -836,10 +897,128 @@ async function selectGraphEdge(edgeId: string): Promise<void> {
   graphBrowseMessage.value = "";
   try {
     selectedGraphEdge.value = await fetchGraphEdge(runtimeConfig.apiBaseUrl, edgeId);
+    graphEdgeEditDraft.value = {
+      sourceNodeId: selectedGraphEdge.value.edge.source_node_id,
+      targetNodeId: selectedGraphEdge.value.edge.target_node_id,
+      relationType: selectedGraphEdge.value.edge.relation_type,
+      evidence: selectedGraphEdge.value.edge.evidence ?? "",
+      confidence:
+        selectedGraphEdge.value.edge.confidence === null ||
+        selectedGraphEdge.value.edge.confidence === undefined
+          ? ""
+          : String(selectedGraphEdge.value.edge.confidence),
+      propertiesJson: JSON.stringify(selectedGraphEdge.value.edge.properties ?? {}, null, 2),
+    };
   } catch (error) {
     selectedGraphEdge.value = null;
     graphBrowseMessage.value =
       error instanceof Error ? error.message : "加载图边详情失败。";
+  }
+}
+
+async function saveSelectedGraphNode(): Promise<void> {
+  if (!selectedGraphNode.value) {
+    return;
+  }
+  graphManageMessage.value = "";
+  try {
+    const result = await updateGraphNode(
+      runtimeConfig.apiBaseUrl,
+      selectedGraphNode.value.node_id,
+      {
+        name: graphNodeEditDraft.value.name,
+        type: graphNodeEditDraft.value.type,
+        properties: parseJsonObjectDraft(
+          graphNodeEditDraft.value.propertiesJson,
+          "节点 properties",
+        ),
+      },
+    );
+    selectedGraphNode.value = result.node;
+    graphManageMessage.value = "图节点已保存，相关节点/边嵌入已标记为 stale。";
+    await refreshGraphViews();
+  } catch (error) {
+    graphManageMessage.value =
+      error instanceof Error ? error.message : "保存图节点失败。";
+  }
+}
+
+async function deleteSelectedGraphNode(): Promise<void> {
+  if (!selectedGraphNode.value) {
+    return;
+  }
+  const nodeId = selectedGraphNode.value.node_id;
+  const confirmed = window.confirm(
+    `确定彻底删除图节点 ${nodeId} 吗？相关入边、出边和对应嵌入也会一起删除。`,
+  );
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const result = await deleteGraphNode(runtimeConfig.apiBaseUrl, nodeId);
+    selectedGraphNode.value = null;
+    selectedGraphNeighbors.value = null;
+    selectedGraphEdge.value = null;
+    graphManageMessage.value =
+      `已删除节点 ${result.deleted_node_id}，同时删除相关边 ${result.deleted_edge_count} 条。`;
+    await refreshGraphViews();
+  } catch (error) {
+    graphManageMessage.value =
+      error instanceof Error ? error.message : "删除图节点失败。";
+  }
+}
+
+async function saveSelectedGraphEdge(): Promise<void> {
+  if (!selectedGraphEdge.value) {
+    return;
+  }
+  graphManageMessage.value = "";
+  try {
+    const confidenceText = graphEdgeEditDraft.value.confidence.trim();
+    const result = await updateGraphEdge(
+      runtimeConfig.apiBaseUrl,
+      selectedGraphEdge.value.edge.edge_id,
+      {
+        source_node_id: graphEdgeEditDraft.value.sourceNodeId,
+        target_node_id: graphEdgeEditDraft.value.targetNodeId,
+        relation_type: graphEdgeEditDraft.value.relationType,
+        evidence: graphEdgeEditDraft.value.evidence,
+        confidence: confidenceText ? Number(confidenceText) : null,
+        properties: parseJsonObjectDraft(
+          graphEdgeEditDraft.value.propertiesJson,
+          "边 properties",
+        ),
+      },
+    );
+    selectedGraphEdge.value = await fetchGraphEdge(
+      runtimeConfig.apiBaseUrl,
+      result.edge.edge_id,
+    );
+    graphManageMessage.value = "图边已保存，边嵌入已标记为 stale。";
+    await refreshGraphViews();
+  } catch (error) {
+    graphManageMessage.value =
+      error instanceof Error ? error.message : "保存图边失败。";
+  }
+}
+
+async function deleteSelectedGraphEdge(): Promise<void> {
+  if (!selectedGraphEdge.value) {
+    return;
+  }
+  const edgeId = selectedGraphEdge.value.edge.edge_id;
+  const confirmed = window.confirm(`确定彻底删除图边 ${edgeId} 吗？对应边嵌入也会一起删除。`);
+  if (!confirmed) {
+    return;
+  }
+  try {
+    const result = await deleteGraphEdge(runtimeConfig.apiBaseUrl, edgeId);
+    selectedGraphEdge.value = null;
+    graphManageMessage.value = `已删除图边 ${result.deleted_edge_id}。`;
+    await refreshGraphViews();
+  } catch (error) {
+    graphManageMessage.value =
+      error instanceof Error ? error.message : "删除图边失败。";
   }
 }
 
@@ -1230,6 +1409,62 @@ async function submitStructuredGraphImport(): Promise<void> {
             v-if="ragSection === 'ingest'"
             class="rag-admin-grid"
           >
+            <article class="rag-admin-card">
+              <span class="eyebrow">解析/分块模块（Segmentation）</span>
+              <h3>结构化图解析，不做文本 fixed chunk</h3>
+              <p class="empty-state">
+                Graph RAG 当前入库链路使用结构化表直通或词书 JSON 解析模块。
+                暂不接入大模型抽取，解析完成后再手动选择图嵌入。
+              </p>
+              <div class="capability-list">
+                <button
+                  v-for="module in graphSegmentationModules"
+                  :key="module.id"
+                  type="button"
+                  class="module-pill-button"
+                  :class="{ active: module.selected }"
+                  :disabled="!isModuleActivatable(module)"
+                  @click="activatePipelineModule(module)"
+                >
+                  {{ module.name }} / {{ module.status }}
+                </button>
+              </div>
+            </article>
+
+            <article class="rag-admin-card">
+              <span class="eyebrow">嵌入模块（Embedding）</span>
+              <h3>节点/边 embedding 手动入库</h3>
+              <p class="empty-state">
+                使用 VECCORE_EMBEDDING_* 配置。入库只生成 nodes/edges；
+                点击下方按钮后才会生成 graph_node_embeddings 和 graph_edge_embeddings。
+              </p>
+              <div class="capability-list">
+                <button
+                  v-for="module in graphEmbeddingModules"
+                  :key="module.id"
+                  type="button"
+                  class="module-pill-button"
+                  :class="{ active: module.selected }"
+                  :disabled="!isModuleActivatable(module)"
+                  @click="activatePipelineModule(module)"
+                >
+                  {{ module.name }} / {{ module.status }}
+                </button>
+              </div>
+              <div class="panel-actions">
+                <ElButton
+                  v-if="graphEmbeddingModules[0]"
+                  @click="openModuleConfig(graphEmbeddingModules[0])"
+                >
+                  查看/修改嵌入配置
+                </ElButton>
+                <ElButton type="primary" @click="reindexGraphFromIngest">
+                  手动生成图嵌入
+                </ElButton>
+              </div>
+              <small>{{ graphReindexMessage }}</small>
+            </article>
+
             <article class="rag-admin-card wide-card">
               <span class="eyebrow">Wordbook JSON</span>
               <h3>Parse wordbook JSON into Graph RAG nodes and edges</h3>
@@ -1469,6 +1704,103 @@ async function submitStructuredGraphImport(): Promise<void> {
                 </label>
               </div>
             </article>
+
+            <article class="memory-map-card">
+              <span>节点编辑（Node edit）</span>
+              <strong>{{ selectedGraphNode?.name ?? "请先选择节点" }}</strong>
+              <template v-if="selectedGraphNode">
+                <label class="graph-csv-field">
+                  <span>name</span>
+                  <input v-model="graphNodeEditDraft.name" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>type</span>
+                  <input v-model="graphNodeEditDraft.type" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>properties JSON</span>
+                  <textarea
+                    v-model="graphNodeEditDraft.propertiesJson"
+                    class="rag-textarea"
+                    rows="7"
+                    spellcheck="false"
+                  />
+                </label>
+                <div class="panel-actions">
+                  <ElButton type="primary" @click="saveSelectedGraphNode">
+                    保存节点
+                  </ElButton>
+                  <ElButton type="danger" @click="deleteSelectedGraphNode">
+                    删除节点和相关边
+                  </ElButton>
+                </div>
+              </template>
+              <p v-else class="empty-state">
+                点击下方节点列表后，可编辑名称、类型和属性。保存后节点嵌入和相关边嵌入会标记为 stale。
+              </p>
+            </article>
+
+            <article class="memory-map-card">
+              <span>边编辑（Edge edit）</span>
+              <strong>{{ selectedGraphEdge?.edge.relation_type ?? "请先选择边" }}</strong>
+              <template v-if="selectedGraphEdge">
+                <label class="graph-csv-field">
+                  <span>source_node_id</span>
+                  <input v-model="graphEdgeEditDraft.sourceNodeId" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>target_node_id</span>
+                  <input v-model="graphEdgeEditDraft.targetNodeId" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>relation_type</span>
+                  <input v-model="graphEdgeEditDraft.relationType" />
+                </label>
+                <label class="graph-csv-field">
+                  <span>confidence</span>
+                  <input
+                    v-model="graphEdgeEditDraft.confidence"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                  />
+                </label>
+                <label class="graph-csv-field">
+                  <span>evidence</span>
+                  <textarea
+                    v-model="graphEdgeEditDraft.evidence"
+                    class="rag-textarea"
+                    rows="3"
+                    spellcheck="false"
+                  />
+                </label>
+                <label class="graph-csv-field">
+                  <span>properties JSON</span>
+                  <textarea
+                    v-model="graphEdgeEditDraft.propertiesJson"
+                    class="rag-textarea"
+                    rows="5"
+                    spellcheck="false"
+                  />
+                </label>
+                <div class="panel-actions">
+                  <ElButton type="primary" @click="saveSelectedGraphEdge">
+                    保存边
+                  </ElButton>
+                  <ElButton type="danger" @click="deleteSelectedGraphEdge">
+                    删除边
+                  </ElButton>
+                </div>
+              </template>
+              <p v-else class="empty-state">
+                点击下方边列表后，可编辑关系、证据、置信度和属性。保存后边嵌入会标记为 stale。
+              </p>
+            </article>
+
+            <p v-if="graphManageMessage" class="rag-message">
+              {{ graphManageMessage }}
+            </p>
 
             <article class="memory-map-card">
               <span>节点列表：点击查看邻居</span>

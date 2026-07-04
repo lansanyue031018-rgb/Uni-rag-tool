@@ -467,6 +467,71 @@ class GraphRagApiTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_graph_node_edge_admin_updates_and_deletes_with_embeddings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_embedded_graph_service(tmpdir)
+            try:
+                service.import_structured(
+                    source="admin-test",
+                    nodes=[
+                        {"node_id": "node_a", "name": "Alpha", "type": "concept"},
+                        {"node_id": "node_b", "name": "Beta", "type": "concept"},
+                    ],
+                    edges=[
+                        {
+                            "edge_id": "edge_a_b",
+                            "source_node_id": "node_a",
+                            "target_node_id": "node_b",
+                            "relation_type": "relates_to",
+                            "evidence": "Alpha relates to Beta.",
+                        }
+                    ],
+                )
+                embedded = service.reindex_embeddings_sync(scope="all")
+                self.assertTrue(embedded["ok"])
+                self.assertEqual(
+                    "embedded",
+                    service.get_node("node_a")["embedding_status"]["status"],
+                )
+                self.assertEqual(
+                    "embedded",
+                    service.get_edge("edge_a_b")["embedding_status"]["status"],
+                )
+
+                updated_node = service.update_node(
+                    "node_a",
+                    name="Alpha Updated",
+                    type="topic",
+                    properties={"edited": True},
+                )
+                updated_edge = service.update_edge(
+                    "edge_a_b",
+                    relation_type="supports",
+                    evidence="Alpha supports Beta.",
+                    confidence=0.7,
+                    properties={"edited": True},
+                )
+
+                self.assertIsNotNone(updated_node)
+                self.assertEqual("Alpha Updated", updated_node["name"])
+                self.assertEqual("topic", updated_node["type"])
+                self.assertEqual("stale", updated_node["embedding_status"]["status"])
+                self.assertIsNotNone(updated_edge)
+                self.assertEqual("supports", updated_edge["relation_type"])
+                self.assertEqual(0.7, updated_edge["confidence"])
+                self.assertEqual("stale", updated_edge["embedding_status"]["status"])
+
+                deleted = service.delete_node("node_a")
+
+                self.assertTrue(deleted["ok"])
+                self.assertEqual(1, deleted["deleted_edge_count"])
+                self.assertIsNone(service.get_node("node_a"))
+                self.assertIsNone(service.get_edge("edge_a_b"))
+                self.assertEqual(1, service.health()["store"]["counts"]["nodes"])
+                self.assertEqual(0, service.health()["store"]["counts"]["edges"])
+            finally:
+                service.close()
+
     def test_get_node_and_neighbors_returns_one_hop_graph(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             service = self.build_graph_service(tmpdir)
@@ -533,6 +598,54 @@ class GraphRagApiTests(unittest.TestCase):
                 self.assertEqual(2, nodes.json()["count"])
                 self.assertEqual(1, edges.json()["count"])
                 self.assertEqual("builds", edges.json()["edges"][0]["relation_type"])
+            finally:
+                service.close()
+
+    def test_graph_rag_api_updates_and_deletes_nodes_and_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = self.build_graph_service(tmpdir)
+            try:
+                service.import_structured(
+                    source="api-admin-test",
+                    nodes=[
+                        {"node_id": "node_a", "name": "Alpha", "type": "concept"},
+                        {"node_id": "node_b", "name": "Beta", "type": "concept"},
+                    ],
+                    edges=[
+                        {
+                            "edge_id": "edge_a_b",
+                            "source_node_id": "node_a",
+                            "target_node_id": "node_b",
+                            "relation_type": "relates_to",
+                        }
+                    ],
+                )
+                app = FastAPI()
+                app.include_router(create_graph_rag_router(lambda: service))
+                client = TestClient(app)
+
+                node_patch = client.patch(
+                    "/api/graph-rag/nodes/node_a",
+                    json={"name": "Alpha Updated", "type": "topic", "properties": {"x": 1}},
+                )
+                edge_patch = client.patch(
+                    "/api/graph-rag/edges/edge_a_b",
+                    json={"relation_type": "supports", "evidence": "A supports B."},
+                )
+                edge_delete = client.delete("/api/graph-rag/edges/edge_a_b")
+                node_delete = client.delete("/api/graph-rag/nodes/node_a")
+
+                self.assertEqual(200, node_patch.status_code)
+                self.assertEqual("Alpha Updated", node_patch.json()["node"]["name"])
+                self.assertEqual(200, edge_patch.status_code)
+                self.assertEqual("supports", edge_patch.json()["edge"]["relation_type"])
+                self.assertEqual(200, edge_delete.status_code)
+                self.assertEqual("edge_a_b", edge_delete.json()["deleted_edge_id"])
+                self.assertEqual(200, node_delete.status_code)
+                self.assertEqual(0, node_delete.json()["deleted_edge_count"])
+                self.assertIsNone(service.get_node("node_a"))
+                self.assertEqual(1, service.list_nodes()["count"])
+                self.assertEqual(0, service.list_edges()["count"])
             finally:
                 service.close()
 

@@ -23,14 +23,14 @@ CONFIG_FIELDS: list[dict[str, Any]] = [
     {
         "name": "VECCORE_EMBEDDING_API_BASE",
         "label": "Embedding API Base",
-        "module_ids": ["openai_compatible_embedding"],
+        "module_ids": ["openai_compatible_embedding", "graph_node_edge_embedding"],
         "type": "string",
         "restart_required": True,
     },
     {
         "name": "VECCORE_EMBEDDING_API_KEY",
         "label": "Embedding API Key",
-        "module_ids": ["openai_compatible_embedding"],
+        "module_ids": ["openai_compatible_embedding", "graph_node_edge_embedding"],
         "type": "password",
         "sensitive": True,
         "restart_required": True,
@@ -38,7 +38,7 @@ CONFIG_FIELDS: list[dict[str, Any]] = [
     {
         "name": "VECCORE_EMBEDDING_MODEL",
         "label": "Embedding Model",
-        "module_ids": ["openai_compatible_embedding"],
+        "module_ids": ["openai_compatible_embedding", "graph_node_edge_embedding"],
         "type": "string",
         "restart_required": True,
         "reindex_required": True,
@@ -46,7 +46,7 @@ CONFIG_FIELDS: list[dict[str, Any]] = [
     {
         "name": "VECCORE_EMBEDDING_TIMEOUT_SECONDS",
         "label": "Embedding Timeout Seconds",
-        "module_ids": ["openai_compatible_embedding"],
+        "module_ids": ["openai_compatible_embedding", "graph_node_edge_embedding"],
         "type": "number",
         "restart_required": True,
     },

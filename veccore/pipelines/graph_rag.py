@@ -67,6 +67,56 @@ def store_graph(service: Any, context: Any | None = None, **payload: Any) -> dic
                 "message": f"Graph node '{node_id}' was not found.",
             }
         return {"ok": True, "node": node}
+    if action == "update_node":
+        node_id = str(payload.pop("node_id", "") or "")
+        node = service.update_node(node_id, **payload)
+        if node is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_NODE_NOT_FOUND",
+                "message": f"Graph node '{node_id}' was not found.",
+            }
+        return {"ok": True, "node": node}
+    if action == "delete_node":
+        node_id = str(payload.get("node_id") or "")
+        result = service.delete_node(node_id)
+        if result is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_NODE_NOT_FOUND",
+                "message": f"Graph node '{node_id}' was not found.",
+            }
+        return result
+    if action == "edge":
+        edge_id = str(payload.get("edge_id") or "")
+        edge = service.get_edge_detail(edge_id)
+        if edge is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_EDGE_NOT_FOUND",
+                "message": f"Graph edge '{edge_id}' was not found.",
+            }
+        return edge
+    if action == "update_edge":
+        edge_id = str(payload.pop("edge_id", "") or "")
+        edge = service.update_edge(edge_id, **payload)
+        if edge is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_EDGE_NOT_FOUND",
+                "message": f"Graph edge '{edge_id}' was not found.",
+            }
+        return {"ok": True, "edge": edge}
+    if action == "delete_edge":
+        edge_id = str(payload.get("edge_id") or "")
+        result = service.delete_edge(edge_id)
+        if result is None:
+            return {
+                "ok": False,
+                "code": "GRAPH_EDGE_NOT_FOUND",
+                "message": f"Graph edge '{edge_id}' was not found.",
+            }
+        return result
     if action == "nodes_edges":
         limit = int(payload.get("limit", 50))
         offset = int(payload.get("offset", 0))

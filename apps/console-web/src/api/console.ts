@@ -8,10 +8,15 @@ import type {
   EvalRunsResponse,
   GraphEdgesResponse,
   GraphEdgeResponse,
+  GraphEdgeDeleteResponse,
+  GraphEdgeUpdatePayload,
+  GraphEdgeUpdateResponse,
   GraphEmbeddingJobsResponse,
   GraphEmbeddingReindexResponse,
   GraphNodeNeighborsResponse,
+  GraphNodeDeleteResponse,
   GraphNodeResponse,
+  GraphNodeUpdatePayload,
   GraphNodesResponse,
   GraphRagHealth,
   GraphSearchResponse,
@@ -453,12 +458,56 @@ export function fetchGraphNode(
   ).then(unwrapPipelineData);
 }
 
+export function updateGraphNode(
+  baseUrl: string,
+  nodeId: string,
+  payload: GraphNodeUpdatePayload,
+): Promise<GraphNodeResponse> {
+  return sendJson<GraphNodeResponse>(
+    endpoint(baseUrl, `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}`),
+    "PATCH",
+    payload,
+  );
+}
+
+export function deleteGraphNode(
+  baseUrl: string,
+  nodeId: string,
+): Promise<GraphNodeDeleteResponse> {
+  return sendJson<GraphNodeDeleteResponse>(
+    endpoint(baseUrl, `/api/graph-rag/nodes/${encodeURIComponent(nodeId)}`),
+    "DELETE",
+  );
+}
+
 export function fetchGraphEdge(
   baseUrl: string,
   edgeId: string,
 ): Promise<GraphEdgeResponse> {
   return requestJson<GraphEdgeResponse>(
     endpoint(baseUrl, `/api/graph-rag/edges/${encodeURIComponent(edgeId)}`),
+  );
+}
+
+export function updateGraphEdge(
+  baseUrl: string,
+  edgeId: string,
+  payload: GraphEdgeUpdatePayload,
+): Promise<GraphEdgeUpdateResponse> {
+  return sendJson<GraphEdgeUpdateResponse>(
+    endpoint(baseUrl, `/api/graph-rag/edges/${encodeURIComponent(edgeId)}`),
+    "PATCH",
+    payload,
+  );
+}
+
+export function deleteGraphEdge(
+  baseUrl: string,
+  edgeId: string,
+): Promise<GraphEdgeDeleteResponse> {
+  return sendJson<GraphEdgeDeleteResponse>(
+    endpoint(baseUrl, `/api/graph-rag/edges/${encodeURIComponent(edgeId)}`),
+    "DELETE",
   );
 }
 

@@ -238,6 +238,24 @@ class GraphRagService:
     def get_node(self, node_id: str) -> dict[str, Any] | None:
         return self.store.get_node(node_id, current_model_id=self._current_model_id())
 
+    def update_node(
+        self,
+        node_id: str,
+        *,
+        name: str | None = None,
+        type: str | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        return self.store.update_node(
+            node_id,
+            name=name,
+            node_type=type,
+            properties=properties,
+        )
+
+    def delete_node(self, node_id: str) -> dict[str, Any] | None:
+        return self.store.delete_node(node_id)
+
     def get_edge(self, edge_id: str) -> dict[str, Any] | None:
         return self.store.get_edge(edge_id, current_model_id=self._current_model_id())
 
@@ -246,6 +264,30 @@ class GraphRagService:
             edge_id,
             current_model_id=self._current_model_id(),
         )
+
+    def update_edge(
+        self,
+        edge_id: str,
+        *,
+        source_node_id: str | None = None,
+        target_node_id: str | None = None,
+        relation_type: str | None = None,
+        evidence: str | None = None,
+        confidence: float | None = None,
+        properties: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        return self.store.update_edge(
+            edge_id,
+            source_node_id=source_node_id,
+            target_node_id=target_node_id,
+            relation_type=relation_type,
+            evidence=evidence,
+            confidence=confidence,
+            properties=properties,
+        )
+
+    def delete_edge(self, edge_id: str) -> dict[str, Any] | None:
+        return self.store.delete_edge(edge_id)
 
     def get_node_neighbors(
         self,
