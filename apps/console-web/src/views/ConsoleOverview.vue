@@ -92,26 +92,32 @@ const graphCsvImportMessage = ref("");
 const graphCsvImportErrors = ref<Array<{ line: number; field: string; message: string }>>([]);
 const sampleWordbookJson = `{
   "source_app": "wordbook-export",
-  "wordbook": { "id": "wb_demo", "name": "Demo Wordbook" },
-  "units": [
+  "exportVersion": "example",
+  "dictionary": {
+    "dictName": "Command Tips",
+    "words": [
+      {
+        "word": "unirag",
+        "linkKey": "main-link-1",
+        "definition": "<p>Use <span data-link-word-key=\\"hidden-link-1\\" data-link-display-text=\\"sqlite mcp\\" data-link-scope=\\"linkplus-hidden\\">sqlite mcp</span>.</p>",
+        "example": "<p><span data-extra-word=\\"self build\\" data-extra-def=\\"local notes\\">self build</span></p>"
+      }
+    ]
+  },
+  "linkedHiddenDictionaries": [
     {
-      "id": "unit_001",
-      "name": "Unit 1",
-      "entries": [
+      "dictName": "Command Tips Hidden",
+      "hiddenKind": "linklink_plus",
+      "words": [
         {
-          "entry_id": "entry_abandon",
-          "word": "abandon",
-          "hidden_word": "a____on",
-          "part_of_speech": "verb",
-          "senses": ["to leave behind", "to give up"],
-          "extra_meanings": ["with complete lack of restraint"],
-          "examples": [
-            {
-              "text": "He abandoned the plan.",
-              "translation": "He gave up the plan."
-            }
-          ],
-          "tags": ["core", "verb"]
+          "word": "sqlite mcp",
+          "linkKey": "hidden-link-1",
+          "definition": "<p>See <span data-link-word-key=\\"hidden-link-2\\" data-link-display-text=\\"vector table\\" data-link-scope=\\"linkplus-hidden\\">vector table</span>.</p>"
+        },
+        {
+          "word": "vector table",
+          "linkKey": "hidden-link-2",
+          "definition": "<p>Stores graph vectors.</p>"
         }
       ]
     }
