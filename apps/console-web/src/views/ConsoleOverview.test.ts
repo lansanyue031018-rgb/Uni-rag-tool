@@ -483,6 +483,35 @@ const graphEdgesPayload = {
   ],
 };
 
+const graphNodeDetailPayload = {
+  ok: true,
+  node: {
+    ...graphNodesPayload.nodes[0],
+    embeddings: [
+      {
+        embedding_id: "emb_person_ada",
+        model_id: "test-embedding-model",
+        dimension: 3,
+        status: "active",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ],
+  },
+};
+
+const graphNodeNeighborsPayload = {
+  ok: true,
+  node_id: "person_ada",
+  incoming_edges: [],
+  outgoing_edges: graphEdgesPayload.edges,
+  neighbor_nodes: [],
+  count: {
+    incoming_edges: 0,
+    outgoing_edges: 1,
+    neighbor_nodes: 0,
+  },
+};
+
 const emptyListPayload = { ok: true, items: [], count: 0, offset: 0, limit: 20, has_more: false, view_id: "list_chunk_view", message: "ok" };
 const emptyGraphPayload = { ok: true, nodes: [], edges: [], count: { nodes: 0, edges: 0 }, offset: 0, limit: 20, has_more: false, view_id: "lineage_graph_view", message: "ok", status: "ok" };
 const emptyAuditPayload = { ok: true, items: [] };
@@ -513,6 +542,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.includes("/api/pipeline/memory?view=chunks")) {
     return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "visualization", module_id: "list_chunk_view", implementation_path: "veccore.pipelines.vector_rag.visualize_lineage", output_kind: "visualization", data: emptyListPayload });
   }
+  if (url.includes("/api/pipeline/memory?view=graph&node_id=person_ada")) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "visualization", module_id: "graph_knowledge_view", implementation_path: "veccore.pipelines.graph_rag.visualize_graph", output_kind: "visualization", data: graphNodeNeighborsPayload });
+  }
   if (url.includes("/api/pipeline/memory?view=graph")) {
     return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "visualization", module_id: "graph_knowledge_view", implementation_path: "veccore.pipelines.graph_rag.visualize_graph", output_kind: "visualization", data: emptyGraphPayload });
   }
@@ -522,8 +554,21 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.endsWith("/api/graph-rag/health")) {
     return Response.json(graphHealthPayload);
   }
+  if (url.includes("/api/pipeline/manage?resource=node&node_id=person_ada")) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "manage", module_id: "graph_node_edge_browser", implementation_path: "veccore.pipelines.graph_rag.browse_graph", output_kind: "node", data: graphNodeDetailPayload });
+  }
+  if (
+    url.includes("/api/pipeline/manage?resource=nodes")
+  ) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "manage", module_id: "graph_node_edge_browser", implementation_path: "veccore.pipelines.graph_rag.browse_graph", output_kind: "nodes", data: graphNodesPayload });
+  }
   if (url.endsWith("/api/graph-rag/nodes") || url.endsWith("/api/graph/nodes")) {
     return Response.json(graphNodesPayload);
+  }
+  if (
+    url.includes("/api/pipeline/manage?resource=edges")
+  ) {
+    return Response.json({ ok: true, profile_id: activePipelineProfile, stage_id: "manage", module_id: "graph_node_edge_browser", implementation_path: "veccore.pipelines.graph_rag.browse_graph", output_kind: "edges", data: graphEdgesPayload });
   }
   if (url.endsWith("/api/graph-rag/edges") || url.endsWith("/api/graph/edges")) {
     return Response.json(graphEdgesPayload);
@@ -551,6 +596,7 @@ describe("ConsoleOverview", () => {
   afterEach(() => {
     fetchMock.mockClear();
     activePipelineProfile = "vector_rag";
+    document.body.innerHTML = "";
   });
 
   it("renders Chinese module descriptions in overview cards", async () => {
@@ -594,5 +640,39 @@ describe("ConsoleOverview", () => {
     expect(wrapper.text()).toContain("结构化图导入。");
     expect(pipelinesPayload().profiles.find((profile) => profile.profile_id === "graph_rag")?.description).toBe("节点与边的图检索流程。");
     expect(wrapper.text()).toContain("浏览图节点邻居。");
+  });
+
+  it("opens graph node details in a dialog from memory map", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = mount(ConsoleOverview, {
+      attachTo: document.body,
+      global: {
+        plugins: [
+          createPinia(),
+          [VueQueryPlugin, { queryClient: new QueryClient() }],
+        ],
+      },
+    });
+
+    await flushPromises();
+
+    const graphButton = wrapper.findAll("button").find((button) => button.text() === "Graph RAG");
+    expect(graphButton).toBeTruthy();
+    await graphButton!.trigger("click");
+    await flushPromises();
+
+    (wrapper.vm as unknown as { activeSection: string }).activeSection = "memory";
+    await flushPromises();
+
+    const adaButton = wrapper.findAll("button").find((button) => button.text().includes("Ada"));
+    expect(adaButton).toBeTruthy();
+    await adaButton!.trigger("click");
+    await flushPromises();
+
+    expect(document.body.querySelector(".el-dialog")).toBeTruthy();
+    expect(document.body.textContent).toContain("person_ada");
+
+    wrapper.unmount();
   });
 });
