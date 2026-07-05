@@ -302,18 +302,20 @@ const graphEmbeddingJobsQuery = useQuery({
 
 const categoryLabels: Record<string, string> = {
   all: "全部模块",
+  ingest: "入库",
+  segmentation: "分块",
   embedding: "嵌入模型",
-  chunking: "分块模块",
+  store: "存储",
   vectorstore: "向量存储",
   retrieval: "召回策略",
   rerank: "重排节点",
   evaluation: "评估模块",
+  eval: "评估",
   visualization: "可视化",
   extraction: "抽取模块",
   agent_connector: "Agent 接入",
   transport_adapter: "传输适配",
 };
-
 const statusLabels: Record<ModuleStatus, string> = {
   stable: "稳定",
   experimental: "实验可用",
