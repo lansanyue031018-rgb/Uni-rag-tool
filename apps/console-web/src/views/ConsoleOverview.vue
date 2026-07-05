@@ -132,6 +132,8 @@ const wordbookJsonImportMessage = ref("");
 const selectedGraphNode = ref<GraphNode | null>(null);
 const selectedGraphEdge = ref<GraphEdgeResponse | null>(null);
 const selectedGraphNeighbors = ref<GraphNodeNeighborsResponse | null>(null);
+const graphNodeDetailDialogOpen = ref(false);
+const graphEdgeDetailDialogOpen = ref(false);
 const graphBrowseMessage = ref("");
 const graphManageMessage = ref("");
 const graphNodeEditDraft = ref({ name: "", type: "", propertiesJson: "{}" });
@@ -870,9 +872,15 @@ async function submitWordbookJsonImport(): Promise<void> {
   }
 }
 
-async function selectGraphNode(nodeId: string): Promise<void> {
+async function selectGraphNode(
+  nodeId: string,
+  openDetailDialog = false,
+): Promise<void> {
   graphBrowseMessage.value = "";
   selectedGraphEdge.value = null;
+  if (openDetailDialog) {
+    graphEdgeDetailDialogOpen.value = false;
+  }
   try {
     const [nodeResult, neighborsResult] = await Promise.all([
       fetchGraphNode(runtimeConfig.apiBaseUrl, nodeId),
@@ -885,16 +893,26 @@ async function selectGraphNode(nodeId: string): Promise<void> {
       type: nodeResult.node.type,
       propertiesJson: JSON.stringify(nodeResult.node.properties ?? {}, null, 2),
     };
+    if (openDetailDialog) {
+      graphNodeDetailDialogOpen.value = true;
+    }
   } catch (error) {
     selectedGraphNode.value = null;
     selectedGraphNeighbors.value = null;
+    graphNodeDetailDialogOpen.value = false;
     graphBrowseMessage.value =
       error instanceof Error ? error.message : "加载图节点失败。";
   }
 }
 
-async function selectGraphEdge(edgeId: string): Promise<void> {
+async function selectGraphEdge(
+  edgeId: string,
+  openDetailDialog = false,
+): Promise<void> {
   graphBrowseMessage.value = "";
+  if (openDetailDialog) {
+    graphNodeDetailDialogOpen.value = false;
+  }
   try {
     selectedGraphEdge.value = await fetchGraphEdge(runtimeConfig.apiBaseUrl, edgeId);
     graphEdgeEditDraft.value = {
@@ -909,8 +927,12 @@ async function selectGraphEdge(edgeId: string): Promise<void> {
           : String(selectedGraphEdge.value.edge.confidence),
       propertiesJson: JSON.stringify(selectedGraphEdge.value.edge.properties ?? {}, null, 2),
     };
+    if (openDetailDialog) {
+      graphEdgeDetailDialogOpen.value = true;
+    }
   } catch (error) {
     selectedGraphEdge.value = null;
+    graphEdgeDetailDialogOpen.value = false;
     graphBrowseMessage.value =
       error instanceof Error ? error.message : "加载图边详情失败。";
   }
@@ -2064,43 +2086,9 @@ async function submitStructuredGraphImport(): Promise<void> {
               </div>
             </article>
 
-            <article class="memory-map-card">
-              <span>节点详情（Node detail）</span>
-              <strong>{{ selectedGraphNode?.name ?? "请选择一个节点" }}</strong>
-              <p v-if="selectedGraphNode">
-                {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
-                来源（source）：{{ selectedGraphNode.source ?? "unknown_source" }}
-              </p>
-              <p v-else>
-                请在“管理”页面选择一个图节点，以加载一跳入边和出边。
-              </p>
-              <div v-if="selectedGraphNode" class="connector-meta">
-                <span>创建时间：{{ selectedGraphNode.created_at }}</span>
-                <span>更新时间：{{ selectedGraphNode.updated_at }}</span>
-                <span>
-                  embedding：{{ graphEmbeddingStatusSummary(selectedGraphNode) }}
-                </span>
-                <span>
-                  相关边：入边 {{ selectedGraphNeighbors?.count.incoming_edges ?? 0 }} /
-                  出边 {{ selectedGraphNeighbors?.count.outgoing_edges ?? 0 }}
-                </span>
-                <span>属性（properties）：{{ JSON.stringify(selectedGraphNode.properties) }}</span>
-              </div>
-              <div
-                v-if="selectedGraphNode?.embeddings?.length"
-                class="capability-list graph-embedding-list"
-              >
-                <span
-                  v-for="embedding in selectedGraphNode.embeddings"
-                  :key="embedding.embedding_id"
-                >
-                  {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
-                </span>
-              </div>
-              <p v-if="graphBrowseMessage" class="rag-message error">
-                {{ graphBrowseMessage }}
-              </p>
-            </article>
+            <p v-if="graphBrowseMessage" class="rag-message error">
+              {{ graphBrowseMessage }}
+            </p>
           </div>
 
           <div class="memory-map-grid">
@@ -2113,7 +2101,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                   :key="node.node_id"
                   type="button"
                   :class="{ active: selectedGraphNode?.node_id === node.node_id }"
-                  @click="selectGraphNode(node.node_id)"
+                  @click="selectGraphNode(node.node_id, true)"
                 >
                   <span>{{ node.node_id }} / {{ node.type }}</span>
                   <strong>{{ node.name }}</strong>
@@ -2208,7 +2196,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                     :key="edge.edge_id"
                     class="graph-edge-group"
                     :class="{ active: selectedGraphEdge?.edge.edge_id === edge.edge_id, searchHit: graphSearchHitEdgeIds.has(edge.edge_id) }"
-                    @click.stop="selectGraphEdge(edge.edge_id)"
+                    @click.stop="selectGraphEdge(edge.edge_id, true)"
                   >
                     <line
                       v-if="graphNodeById(edge.source_node_id) && graphNodeById(edge.target_node_id)"
@@ -2232,7 +2220,7 @@ async function submitStructuredGraphImport(): Promise<void> {
                     :key="node.node_id"
                     class="graph-node-group"
                     :class="{ active: selectedGraphNode?.node_id === node.node_id, searchHit: graphSearchHitNodeIds.has(node.node_id) }"
-                    @click.stop="selectGraphNode(node.node_id)"
+                    @click.stop="selectGraphNode(node.node_id, true)"
                   >
                     <circle :cx="node.x" :cy="node.y" r="30" />
                     <text :x="node.x" :y="node.y + 4" text-anchor="middle">
@@ -2246,37 +2234,6 @@ async function submitStructuredGraphImport(): Promise<void> {
               </p>
             </article>
 
-            <article class="memory-map-card">
-              <span>边详情（Edge detail）</span>
-              <strong>{{ selectedGraphEdge?.edge.relation_type ?? "请选择一条边" }}</strong>
-              <template v-if="selectedGraphEdge">
-                <p>
-                  {{ selectedGraphEdge.edge.source_node_id }} -> {{ selectedGraphEdge.edge.target_node_id }}
-                </p>
-                <div class="connector-meta">
-                  <span>edge_id：{{ selectedGraphEdge.edge.edge_id }}</span>
-                  <span>evidence：{{ selectedGraphEdge.edge.evidence ?? "无" }}</span>
-                  <span>confidence：{{ selectedGraphEdge.edge.confidence ?? "未设置" }}</span>
-                  <span>source：{{ selectedGraphEdge.edge.source ?? "unknown_source" }}</span>
-                  <span>properties：{{ JSON.stringify(selectedGraphEdge.edge.properties) }}</span>
-                  <span>embedding：{{ graphEmbeddingStatusSummary(selectedGraphEdge.edge) }}</span>
-                </div>
-                <div
-                  v-if="selectedGraphEdge.embeddings.length"
-                  class="capability-list graph-embedding-list"
-                >
-                  <span
-                    v-for="embedding in selectedGraphEdge.embeddings"
-                    :key="embedding.embedding_id"
-                  >
-                    {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
-                  </span>
-                </div>
-              </template>
-              <p v-else>
-                点击图谱画布中的边，或在 Graph RAG 管理页选择边，即可查看详情。
-              </p>
-            </article>
           </div>
 
           <div v-if="selectedGraphNeighbors" class="memory-map-grid">
@@ -2340,6 +2297,73 @@ async function submitStructuredGraphImport(): Promise<void> {
         </section>
 
       </template>
+
+      <ElDialog
+        v-model="graphNodeDetailDialogOpen"
+        :title="selectedGraphNode ? `节点详情（Node detail）：${selectedGraphNode.name}` : '节点详情（Node detail）'"
+        width="720px"
+        destroy-on-close
+      >
+        <template v-if="selectedGraphNode">
+          <p>
+            {{ selectedGraphNode.node_id }} / {{ selectedGraphNode.type }} /
+            来源（source）：{{ selectedGraphNode.source ?? "unknown_source" }}
+          </p>
+          <div class="connector-meta">
+            <span>创建时间：{{ selectedGraphNode.created_at }}</span>
+            <span>更新时间：{{ selectedGraphNode.updated_at }}</span>
+            <span>embedding：{{ graphEmbeddingStatusSummary(selectedGraphNode) }}</span>
+            <span>
+              相关边：入边 {{ selectedGraphNeighbors?.count.incoming_edges ?? 0 }} /
+              出边 {{ selectedGraphNeighbors?.count.outgoing_edges ?? 0 }}
+            </span>
+            <span>属性（properties）：{{ JSON.stringify(selectedGraphNode.properties) }}</span>
+          </div>
+          <div
+            v-if="selectedGraphNode.embeddings?.length"
+            class="capability-list graph-embedding-list"
+          >
+            <span
+              v-for="embedding in selectedGraphNode.embeddings"
+              :key="embedding.embedding_id"
+            >
+              {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
+            </span>
+          </div>
+        </template>
+      </ElDialog>
+
+      <ElDialog
+        v-model="graphEdgeDetailDialogOpen"
+        :title="selectedGraphEdge ? `边详情（Edge detail）：${selectedGraphEdge.edge.relation_type}` : '边详情（Edge detail）'"
+        width="720px"
+        destroy-on-close
+      >
+        <template v-if="selectedGraphEdge">
+          <p>
+            {{ selectedGraphEdge.edge.source_node_id }} -> {{ selectedGraphEdge.edge.target_node_id }}
+          </p>
+          <div class="connector-meta">
+            <span>edge_id：{{ selectedGraphEdge.edge.edge_id }}</span>
+            <span>evidence：{{ selectedGraphEdge.edge.evidence ?? "无" }}</span>
+            <span>confidence：{{ selectedGraphEdge.edge.confidence ?? "未设置" }}</span>
+            <span>source：{{ selectedGraphEdge.edge.source ?? "unknown_source" }}</span>
+            <span>properties：{{ JSON.stringify(selectedGraphEdge.edge.properties) }}</span>
+            <span>embedding：{{ graphEmbeddingStatusSummary(selectedGraphEdge.edge) }}</span>
+          </div>
+          <div
+            v-if="selectedGraphEdge.embeddings.length"
+            class="capability-list graph-embedding-list"
+          >
+            <span
+              v-for="embedding in selectedGraphEdge.embeddings"
+              :key="embedding.embedding_id"
+            >
+              {{ embedding.status }} / {{ embedding.model_id }} / {{ embedding.dimension }}d
+            </span>
+          </div>
+        </template>
+      </ElDialog>
     </main>
   </div>
 </template>
