@@ -461,7 +461,7 @@ const filteredGraphEdges = computed(() => {
 
 function categoryForStage(stageId: string): string {
   if (stageId === "segmentation") {
-    return "chunking";
+    return "segmentation";
   }
   if (stageId === "store") {
     return "vectorstore";
