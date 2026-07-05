@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { ElButton, ElSkeleton, ElTag } from "element-plus";
+import { ElButton, ElDialog, ElSkeleton, ElTag } from "element-plus";
 import { computed, ref } from "vue";
 
 import {
