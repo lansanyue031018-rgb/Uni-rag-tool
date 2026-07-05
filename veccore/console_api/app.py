@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from .graph_rag import create_graph_rag_router
 from .interface import create_interface_router
+from .mcp import create_mcp_router
 from .modules import (
     create_modules_router,
     default_configuration,
@@ -25,6 +26,7 @@ app.include_router(create_pipeline_runtime_router())
 app.include_router(create_rag_router())
 app.include_router(create_runtime_config_router())
 app.include_router(create_interface_router())
+app.include_router(create_mcp_router())
 app.include_router(create_visualization_router())
 app.include_router(create_graph_rag_router())
 

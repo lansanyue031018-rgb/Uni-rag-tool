@@ -6,54 +6,19 @@ import json
 import sys
 from typing import Any, BinaryIO, Callable
 
+from veccore.interface_gateway.mcp_tools import McpToolDispatcher
 from veccore.rag.service import RagService, build_default_rag_service
 
 JSON = dict[str, Any]
 
 
-def _json_text(payload: object) -> list[dict[str, str]]:
-    return [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
-
-
 def tool_definitions() -> list[JSON]:
-    return [
-        {
-            "name": "rag_health",
-            "description": "返回 RAG 流程、嵌入与向量存储的健康状态。",
-            "inputSchema": {"type": "object", "properties": {}},
-        },
-        {
-            "name": "rag_ingest_message",
-            "description": "将一条或多条消息写入本地 RAG 存储。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string"},
-                    "texts": {"type": "array", "items": {"type": "string"}},
-                    "source": {"type": "string"},
-                    "role": {"type": "string"},
-                    "metadata": {"type": "object"},
-                },
-            },
-        },
-        {
-            "name": "rag_search",
-            "description": "检索本地 RAG 存储，并将结果继续传入重排阶段。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string"},
-                    "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
-                },
-                "required": ["query"],
-            },
-        },
-    ]
+    return McpToolDispatcher().list_tools_result()["tools"]
 
 
 class McpStdioServer:
     def __init__(self, service_factory: Callable[[], RagService] = build_default_rag_service) -> None:
-        self._service_factory = service_factory
+        self._dispatcher = McpToolDispatcher(service_factory)
 
     def handle(self, message: JSON) -> JSON | None:
         method = message.get("method")
@@ -72,48 +37,17 @@ class McpStdioServer:
 
     def _dispatch(self, method: object, params: object) -> JSON:
         if method == "initialize":
-            return {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "veccore-rag", "version": "0.2.0"},
-            }
+            return self._dispatcher.initialize_result()
         if method == "tools/list":
-            return {"tools": tool_definitions()}
+            return self._dispatcher.list_tools_result()
         if method == "tools/call":
             if not isinstance(params, dict):
                 raise ValueError("tools/call params must be an object")
-            return self._call_tool(params)
+            return self._dispatcher.call_tool(
+                params.get("name"),
+                params.get("arguments"),
+            )
         raise ValueError(f"unsupported method: {method}")
-
-    def _call_tool(self, params: JSON) -> JSON:
-        name = params.get("name")
-        arguments = params.get("arguments") or {}
-        if not isinstance(arguments, dict):
-            raise ValueError("tool arguments must be an object")
-        service = self._service_factory()
-        if name == "rag_health":
-            return {"content": _json_text(service.health()), "isError": False}
-        if name == "rag_ingest_message":
-            texts = arguments.get("texts")
-            if not texts:
-                text = arguments.get("text")
-                texts = [text] if isinstance(text, str) else []
-            result = service.ingest_messages(
-                texts=[str(text) for text in texts],
-                source=str(arguments.get("source") or "mcp"),
-                role=str(arguments.get("role") or "user"),
-                metadata=arguments.get("metadata")
-                if isinstance(arguments.get("metadata"), dict)
-                else None,
-            )
-            return {"content": _json_text(result), "isError": not bool(result.get("ok"))}
-        if name == "rag_search":
-            result = service.search(
-                query=str(arguments.get("query") or ""),
-                top_k=int(arguments.get("top_k") or 5),
-            )
-            return {"content": _json_text(result), "isError": not bool(result.get("ok"))}
-        raise ValueError(f"unknown tool: {name}")
 
 
 def _read_content_length_message(stream: BinaryIO, first_line: bytes) -> JSON | None:

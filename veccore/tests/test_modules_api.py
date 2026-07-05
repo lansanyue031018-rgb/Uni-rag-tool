@@ -1,21 +1,15 @@
 from __future__ import annotations
 
-import unittest
 import tempfile
-import warnings
+import unittest
 from pathlib import Path
 
 from fastapi import FastAPI
-
-warnings.filterwarnings(
-    "ignore",
-    message="Using `httpx` with `starlette.testclient` is deprecated.*",
-)
-
 from fastapi.testclient import TestClient
 
 from veccore.console_api.app import app as console_app
 from veccore.console_api.interface import create_interface_router
+from veccore.console_api.mcp import create_mcp_router
 from veccore.console_api.modules import create_modules_router, module_registry_health_payload
 from veccore.console_api.rag import create_rag_router
 from veccore.core.config import ModuleConfiguration
@@ -131,12 +125,15 @@ class InterfaceApiTests(unittest.TestCase):
         self.assertEqual("generic_mcp_connector", payload["active_connector"])
         self.assertIn("generic_mcp_connector", connector_ids)
         self.assertIn("codex_desktop_mcp_connector", connector_ids)
+        self.assertIn("unirag_http_mcp_connector", connector_ids)
         self.assertIn("rest_api_connector", connector_ids)
         self.assertIn("openclaw_mcp_connector", connector_ids)
         self.assertEqual(
             ["rag_health", "rag_ingest_message", "rag_search"],
             payload["agent_exposed_tools"],
         )
+        self.assertEqual("http://127.0.0.1:8765/mcp", payload["http_mcp"]["endpoint_url"])
+        self.assertTrue(payload["http_mcp"]["local_only_safe"])
         self.assertIn("admin.eval_loop", payload["admin_only_capabilities"])
 
         generic = next(
@@ -218,6 +215,89 @@ class InterfaceApiTests(unittest.TestCase):
                 self.assertTrue(modules.json()["modules"])
                 self.assertEqual(200, rag_health.status_code)
                 self.assertEqual("ok", rag_health.json()["status"])
+            finally:
+                service.close()
+
+
+class HttpMcpApiTests(unittest.TestCase):
+    def test_standalone_console_app_exposes_http_mcp_route(self) -> None:
+        client = TestClient(console_app)
+        response = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("2024-11-05", response.json()["result"]["protocolVersion"])
+
+    def test_http_mcp_initialize_list_and_call(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "rag.db")),
+                embedder=None,
+                embedding_config_error="test embedding disabled",
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                app = FastAPI()
+                app.include_router(create_mcp_router(lambda: service))
+                client = TestClient(app)
+
+                initialize = client.post(
+                    "/mcp",
+                    json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                )
+                tools_list = client.post(
+                    "/mcp",
+                    json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+                )
+                ingest = client.post(
+                    "/mcp",
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "rag_ingest_message",
+                            "arguments": {"text": "http mcp smoke memory", "source": "http-mcp"},
+                        },
+                    },
+                )
+                search = client.post(
+                    "/mcp",
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "rag_search",
+                            "arguments": {"query": "http mcp smoke", "top_k": 5},
+                        },
+                    },
+                )
+                health = client.post(
+                    "/mcp",
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {"name": "rag_health", "arguments": {}},
+                    },
+                )
+
+                self.assertEqual(200, initialize.status_code)
+                self.assertEqual(200, tools_list.status_code)
+                self.assertEqual(200, ingest.status_code)
+                self.assertEqual(200, search.status_code)
+                self.assertEqual(200, health.status_code)
+                self.assertEqual("2024-11-05", initialize.json()["result"]["protocolVersion"])
+                self.assertEqual(
+                    ["rag_health", "rag_ingest_message", "rag_search"],
+                    [tool["name"] for tool in tools_list.json()["result"]["tools"]],
+                )
+                self.assertFalse(ingest.json()["result"]["isError"])
+                self.assertFalse(search.json()["result"]["isError"])
+                self.assertFalse(health.json()["result"]["isError"])
             finally:
                 service.close()
 

@@ -324,9 +324,21 @@ const runtimeConfigPayload = {
 const interfaceConnectorsPayload = {
   ok: true,
   active_connector: "generic_mcp_connector",
-  count: 2,
+  count: 3,
   agent_exposed_tools: ["rag_health", "rag_ingest_message", "rag_search"],
   admin_only_capabilities: ["admin.chunk_management", "admin.eval_loop"],
+  http_mcp: {
+    enabled: true,
+    endpoint_url: "http://127.0.0.1:8765/mcp",
+    local_only_safe: true,
+    host: "127.0.0.1",
+    port: 8765,
+    host_is_loopback: true,
+    host_is_wildcard: false,
+    host_is_lan_like: false,
+    unauthenticated_warning: "当前 HTTP MCP 无认证，仅建议本机 127.0.0.1 使用，不建议公网暴露。",
+    tools: ["rag_health", "rag_ingest_message", "rag_search"],
+  },
   connectors: [
     {
       id: "generic_mcp_connector",
@@ -347,6 +359,29 @@ const interfaceConnectorsPayload = {
       },
       config_hint: ["python -m veccore.interface_gateway.mcp_stdio_server"],
       response_policy: { on_unavailable: "return_message" },
+    },
+    {
+      id: "unirag_http_mcp_connector",
+      name: "UniRAG HTTP MCP Connector",
+      target_agent: "codex_or_http_mcp_client",
+      transport_id: "http_streamable_mcp_transport",
+      status: "stable",
+      description: "复用 Console API 端口的 HTTP MCP 连接器，适合常驻 HTTP MCP 客户端。",
+      exposed_tools: ["rag_health", "rag_ingest_message", "rag_search"],
+      exposed_capability_ids: ["core.health", "core.ingest_message", "core.search"],
+      permissions: {
+        health: true,
+        ingest: true,
+        search: true,
+        admin: false,
+        debug_search: false,
+        eval: false,
+      },
+      config_hint: [
+        "url=http://127.0.0.1:8765/mcp",
+        "enabled_tools=rag_health,rag_ingest_message,rag_search",
+      ],
+      response_policy: { on_unavailable: "return_message", on_timeout: "retry_http_request" },
     },
     {
       id: "openclaw_mcp_connector",

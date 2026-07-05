@@ -143,7 +143,17 @@ Console API: http://127.0.0.1:8765
 
 ## 5. MCP 使用方式
 
-MCP 和 Web/Electron 不是同一个入口。Agent 正式接入时，建议让 Agent 按需启动 MCP stdio 服务：
+UniRAG 现在同时保留 stdio MCP 和 HTTP MCP，两者都只暴露：
+
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
+
+### stdio MCP
+
+MCP 和 Web/Electron 不是同一个入口。Agent 如需按需启动本地进程，继续使用 stdio MCP：
 
 ```powershell
 .\scripts\run-mcp-server.ps1
@@ -153,14 +163,6 @@ MCP 和 Web/Electron 不是同一个入口。Agent 正式接入时，建议让 A
 
 ```powershell
 python -m veccore.interface_gateway.mcp_stdio_server
-```
-
-MCP 只提供：
-
-```txt
-rag_health
-rag_ingest_message
-rag_search
 ```
 
 `run-mcp-server.ps1` 会优先复用桌面端同一套用户运行时配置：
@@ -173,7 +175,7 @@ rag_search
 
 如果 `runtime.env` 不存在，脚本会从安装目录或源码目录中的 `.env.example` 自动生成，并把 SQLite 和 raw-md 默认指向用户数据目录。这样 Agent 通过 MCP 写入的 raw message、chunk、embedding、audit/retrieval 记录，可以在控制台前端实时查看。
 
-Codex Desktop 配置示例：
+Codex Desktop stdio 配置示例：
 
 ```toml
 [mcp_servers.unirag-rag]
@@ -185,6 +187,74 @@ enabled = true
 startup_timeout_sec = 10
 tool_timeout_sec = 90
 ```
+
+### HTTP MCP
+
+HTTP MCP 挂载到现有 FastAPI Console API，同端口复用 Electron 后端默认地址：
+
+```txt
+http://127.0.0.1:8765/mcp
+```
+
+支持的 JSON-RPC MCP 方法：
+
+```txt
+initialize
+tools/list
+tools/call
+```
+
+Codex 标准 HTTP MCP 配置片段：
+
+```toml
+[mcp_servers.unirag-rag]
+url = "http://127.0.0.1:8765/mcp"
+enabled = true
+enabled_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+```
+
+Electron 打开应用时，后端仍使用：
+
+```txt
+127.0.0.1:8765
+```
+
+因此 `/mcp` 会随 Console API 自动可访问，不需要另开独立端口。
+
+如果后期你显式以内网方式启动：
+
+```powershell
+python -m uvicorn veccore.console_api.app:app --host 0.0.0.0 --port 8765
+```
+
+同一局域网其它设备可以按实际 IP 配：
+
+```toml
+[mcp_servers.unirag-rag]
+url = "http://你的电脑局域网IP:8765/mcp"
+enabled = true
+enabled_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+```
+
+### stdio MCP 与 HTTP MCP 的区别
+
+- stdio MCP：每次由客户端拉起本地子进程，适合传统 MCP 本地命令接入。
+- HTTP MCP：复用已运行的 UniRAG Console API / Electron 后端，适合 Codex 等 Agent 长驻连接，不必每次 stdio 启停。
+- 两者当前共用同一套工具逻辑与能力边界，不暴露 WebUI/admin 能力。
+
+### 安全说明
+
+当前 **无认证体系**。代码与文档都明确只建议默认本机：
+
+```txt
+127.0.0.1
+```
+
+不要直接暴露到公网。若显式使用 `0.0.0.0` 或局域网 IP，只应在你明确控制的内网环境下使用。
 
 安装包会把 MCP 脚本安装到应用安装目录：
 
@@ -498,13 +568,3 @@ raw_message -> document -> chunk -> embedding
 ```txt
 graph_node -> graph_edge -> graph_node
 ```
-
-Graph RAG 模块失败时，不应影响普通 RAG 检索、Console API 和 MCP 当前三个工具。
-
-## 11. 残余风险
-
-- 仍无认证、授权、rate limit，仅限本机个人使用。
-- 数据备份/恢复暂未实现。
-- audit log 已有，但不是防篡改合规审计系统。
-- reindex 已后台化，但还没有 cancel/pause/retry UI。
-- Electron 已能托管本地 FastAPI 后端，但仍未做真实代码签名、macOS 公证、自动更新和内置 Python runtime。

@@ -1915,10 +1915,23 @@ async function submitStructuredGraphImport(): Promise<void> {
 
           <div class="interface-summary-grid">
             <article class="interface-summary-card">
+              <span>stdio MCP</span>
+              <strong>可用</strong>
+              <p>保留现有 stdio MCP：scripts/run-mcp-server.ps1 / veccore.interface_gateway.mcp_stdio_server</p>
+            </article>
+            <article class="interface-summary-card">
+              <span>HTTP MCP</span>
+              <strong>{{ interfaceConnectorsQuery.data.value?.http_mcp.enabled ? "可用" : "未启用" }}</strong>
+              <p>
+                endpoint:
+                <code>{{ interfaceConnectorsQuery.data.value?.http_mcp.endpoint_url ?? "http://127.0.0.1:8765/mcp" }}</code>
+              </p>
+            </article>
+            <article class="interface-summary-card">
               <span>面向 Agent 的 MCP 工具</span>
               <div class="capability-list">
                 <span
-                  v-for="tool in interfaceConnectorsQuery.data.value?.agent_exposed_tools ?? []"
+                  v-for="tool in interfaceConnectorsQuery.data.value?.http_mcp.tools ?? interfaceConnectorsQuery.data.value?.agent_exposed_tools ?? []"
                   :key="tool"
                 >
                   {{ tool }}
@@ -1937,6 +1950,16 @@ async function submitStructuredGraphImport(): Promise<void> {
               </div>
             </article>
           </div>
+
+          <article class="interface-warning-card">
+            <strong>无认证风险提示</strong>
+            <p>
+              {{ interfaceConnectorsQuery.data.value?.http_mcp.unauthenticated_warning }}
+            </p>
+            <p v-if="interfaceConnectorsQuery.data.value?.http_mcp.host_is_wildcard || interfaceConnectorsQuery.data.value?.http_mcp.host_is_lan_like">
+              当前 host 不是 127.0.0.1；同一局域网设备可访问该端点，但请注意当前无认证。
+            </p>
+          </article>
 
           <div class="connector-grid">
             <article

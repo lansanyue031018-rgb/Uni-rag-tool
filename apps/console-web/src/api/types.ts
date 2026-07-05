@@ -157,6 +157,19 @@ export interface InterfaceConnector {
   response_policy: Record<string, string>;
 }
 
+export interface HttpMcpExposure {
+  enabled: boolean;
+  endpoint_url: string;
+  local_only_safe: boolean;
+  host: string;
+  port: number;
+  host_is_loopback: boolean;
+  host_is_wildcard: boolean;
+  host_is_lan_like: boolean;
+  unauthenticated_warning: string;
+  tools: string[];
+}
+
 export interface InterfaceConnectorsResponse {
   ok: boolean;
   active_connector: string;
@@ -164,6 +177,7 @@ export interface InterfaceConnectorsResponse {
   count: number;
   agent_exposed_tools: string[];
   admin_only_capabilities: string[];
+  http_mcp: HttpMcpExposure;
 }
 
 export interface InterfaceCapability {

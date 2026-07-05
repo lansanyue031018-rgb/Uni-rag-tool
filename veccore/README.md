@@ -143,19 +143,86 @@ back to keyword retrieval.
 
 ## MCP
 
-Run:
+UniRAG 现在保留两条 MCP 接入路径：
+
+### 1. stdio MCP
+
+按需启动的本地进程模式，适合传统 MCP 客户端：
 
 ```bash
 python -m veccore.interface_gateway.mcp_stdio_server
 ```
 
-Stable MCP tools:
+稳定暴露工具：
 
 ```txt
 rag_health
 rag_ingest_message
 rag_search
 ```
+
+### 2. HTTP MCP
+
+常驻 HTTP MCP 模式，挂载到现有 FastAPI Console API 的 `/mcp`：
+
+```txt
+http://127.0.0.1:8765/mcp
+```
+
+默认跟随 Console API / Electron 后端同端口暴露，不额外开启新端口。
+支持的 JSON-RPC MCP 方法：
+
+```txt
+initialize
+tools/list
+tools/call
+```
+
+HTTP MCP 与 stdio MCP 共用同一组工具分发逻辑：
+
+```txt
+rag_health
+rag_ingest_message
+rag_search
+```
+
+Codex HTTP MCP 配置示例：
+
+```toml
+[mcp_servers.unirag-rag]
+url = "http://127.0.0.1:8765/mcp"
+enabled = true
+enabled_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+```
+
+如需显式以内网方式启动 Console API：
+
+```powershell
+python -m uvicorn veccore.console_api.app:app --host 0.0.0.0 --port 8765
+```
+
+局域网其它设备可按实际 IP 使用：
+
+```toml
+[mcp_servers.unirag-rag]
+url = "http://你的电脑局域网IP:8765/mcp"
+enabled = true
+enabled_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+```
+
+### 安全说明
+
+当前 HTTP MCP **无认证**，stdio MCP 也不附带网络认证层。默认只建议：
+
+```txt
+127.0.0.1 本机使用
+```
+
+不建议公网暴露；若使用 `0.0.0.0` 或内网 IP，仅应在用户明确控制的局域网环境下临时使用。
 
 WebUI/admin-only features are intentionally not exposed to MCP: chunk editing,
 soft delete, re-embedding, batch reindex, eval, retrieval logs, audit logs, and

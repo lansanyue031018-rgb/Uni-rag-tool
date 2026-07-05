@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from veccore.interface_gateway.mcp_tools import tool_definitions
+
 ConnectorStatus = Literal["stable", "experimental", "coming_soon", "disabled"]
 CapabilitySurface = Literal["agent", "webui_admin"]
 
@@ -118,7 +120,7 @@ def default_interface_capabilities() -> list[InterfaceCapability]:
 
 
 def default_interface_connectors() -> list[InterfaceConnector]:
-    stable_tools = ["rag_health", "rag_ingest_message", "rag_search"]
+    stable_tools = [tool["name"] for tool in tool_definitions()]
     stable_capabilities = ["core.health", "core.ingest_message", "core.search"]
     agent_permissions = {
         "health": True,
@@ -130,6 +132,7 @@ def default_interface_connectors() -> list[InterfaceConnector]:
         "debug_search": False,
         "eval": False,
     }
+    local_http_tools = stable_tools.copy()
     return [
         InterfaceConnector(
             id="generic_mcp_connector",
@@ -164,6 +167,25 @@ def default_interface_connectors() -> list[InterfaceConnector]:
             response_policy={
                 "on_unavailable": "return_message",
                 "on_low_confidence": "return_empty_with_reason",
+            },
+        ),
+        InterfaceConnector(
+            id="unirag_http_mcp_connector",
+            name="UniRAG HTTP MCP Connector",
+            target_agent="codex_or_http_mcp_client",
+            transport_id="http_streamable_mcp_transport",
+            status="stable",
+            description="复用 Console API 端口的 HTTP MCP 连接器，适合常驻 HTTP MCP 客户端。",
+            exposed_tools=local_http_tools,
+            exposed_capability_ids=stable_capabilities,
+            permissions=agent_permissions,
+            config_hint=[
+                "url=http://127.0.0.1:8765/mcp",
+                "enabled_tools=rag_health,rag_ingest_message,rag_search",
+            ],
+            response_policy={
+                "on_unavailable": "return_message",
+                "on_timeout": "retry_http_request",
             },
         ),
         InterfaceConnector(
