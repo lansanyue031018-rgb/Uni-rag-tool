@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from veccore.interface_gateway.mcp_http import McpHttpServer
 from veccore.rag.service import RagService, build_default_rag_service
@@ -20,18 +21,25 @@ def create_mcp_router(
     async def mcp_endpoint(
         request: Request,
         body: dict[str, object] = Body(...),
-    ) -> dict[str, object]:
+    ) -> JSONResponse:
         if body.get("jsonrpc") != "2.0":
             raise HTTPException(status_code=400, detail="jsonrpc must be '2.0'")
         response = server.handle(body)
         if response is None:
-            return {"jsonrpc": "2.0", "id": body.get("id"), "result": {"ok": True}}
+            response = {
+                "jsonrpc": "2.0",
+                "id": body.get("id"),
+                "result": {"ok": True},
+            }
         client = request.client.host if request.client else None
         if client and isinstance(response.get("result"), dict):
             response["result"].setdefault(
                 "transport",
                 {"kind": "http_streamable_mcp", "client_host": client},
             )
-        return response
+        return JSONResponse(
+            content=response,
+            media_type="application/json; charset=utf-8",
+        )
 
     return router

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -298,6 +299,79 @@ class HttpMcpApiTests(unittest.TestCase):
                 self.assertFalse(ingest.json()["result"]["isError"])
                 self.assertFalse(search.json()["result"]["isError"])
                 self.assertFalse(health.json()["result"]["isError"])
+            finally:
+                service.close()
+
+    def test_http_mcp_responses_declare_utf8_charset(self) -> None:
+        client = TestClient(console_app)
+
+        response = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        )
+
+        self.assertEqual("application/json; charset=utf-8", response.headers["content-type"])
+
+    def test_http_mcp_tools_list_describes_utf8_arguments_and_examples(self) -> None:
+        client = TestClient(console_app)
+
+        response = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+        tools = {
+            tool["name"]: tool
+            for tool in response.json()["result"]["tools"]
+        }
+
+        ingest_schema = tools["rag_ingest_message"]["inputSchema"]
+        search_schema = tools["rag_search"]["inputSchema"]
+        self.assertIn("UTF-8", ingest_schema["properties"]["text"]["description"])
+        self.assertEqual(
+            "脱敏后的中文设计结论",
+            ingest_schema["examples"][0]["text"],
+        )
+        self.assertIn("UTF-8", search_schema["properties"]["query"]["description"])
+        self.assertEqual("中文检索问题", search_schema["examples"][0]["query"])
+
+    def test_http_mcp_rag_health_includes_agent_usage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            service = RagService(
+                store=SQLiteBlobVectorStore(str(Path(tmpdir) / "rag.db")),
+                embedder=None,
+                embedding_config_error="test embedding disabled",
+                raw_md_dir=str(Path(tmpdir) / "raw-md"),
+            )
+            try:
+                app = FastAPI()
+                app.include_router(create_mcp_router(lambda: service))
+                client = TestClient(app)
+
+                response = client.post(
+                    "/mcp",
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "rag_health", "arguments": {}},
+                    },
+                )
+                payload = json.loads(response.json()["result"]["content"][0]["text"])
+                usage = payload["agent_usage"]
+
+                self.assertEqual("UTF-8", usage["encoding"])
+                self.assertEqual(
+                    "application/json; charset=utf-8",
+                    usage["content_type"],
+                )
+                self.assertEqual(
+                    ["rag_health", "rag_ingest_message", "rag_search"],
+                    list(usage["tools"]),
+                )
+                self.assertEqual(
+                    "脱敏后的中文设计结论",
+                    usage["few_shot"]["rag_ingest_message"]["text"],
+                )
             finally:
                 service.close()
 

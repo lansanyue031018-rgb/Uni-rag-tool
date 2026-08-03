@@ -30,8 +30,15 @@ class McpToolDefinition:
 RAG_TOOL_DEFINITIONS: tuple[McpToolDefinition, ...] = (
     McpToolDefinition(
         name="rag_health",
-        description="返回 RAG 流程、嵌入与向量存储的健康状态。",
-        input_schema={"type": "object", "properties": {}},
+        description=(
+            "返回 RAG 流程、嵌入与向量存储的健康状态，并提供 Agent 调用约定。"
+        ),
+        input_schema={
+            "type": "object",
+            "description": "无需参数。建议 Agent 在使用其他 RAG 工具前先调用。",
+            "properties": {},
+            "examples": [{}],
+        },
     ),
     McpToolDefinition(
         name="rag_ingest_message",
@@ -39,12 +46,36 @@ RAG_TOOL_DEFINITIONS: tuple[McpToolDefinition, ...] = (
         input_schema={
             "type": "object",
             "properties": {
-                "text": {"type": "string"},
-                "texts": {"type": "array", "items": {"type": "string"}},
-                "source": {"type": "string"},
-                "role": {"type": "string"},
-                "metadata": {"type": "object"},
+                "text": {
+                    "type": "string",
+                    "description": "UTF-8 编码的单条脱敏文本。",
+                },
+                "texts": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "UTF-8 编码的多条脱敏文本。",
+                },
+                "source": {
+                    "type": "string",
+                    "description": "可选的非敏感来源标签。",
+                },
+                "role": {
+                    "type": "string",
+                    "description": "消息角色，默认 user。",
+                },
+                "metadata": {
+                    "type": "object",
+                    "description": "可选的非敏感结构化元数据。",
+                },
             },
+            "examples": [
+                {
+                    "text": "脱敏后的中文设计结论",
+                    "source": "mcp",
+                    "role": "assistant",
+                    "metadata": {},
+                }
+            ],
         },
     ),
     McpToolDefinition(
@@ -53,10 +84,20 @@ RAG_TOOL_DEFINITIONS: tuple[McpToolDefinition, ...] = (
         input_schema={
             "type": "object",
             "properties": {
-                "query": {"type": "string"},
-                "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+                "query": {
+                    "type": "string",
+                    "description": "UTF-8 编码的中文或英文检索问题。",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "default": 5,
+                    "description": "最多返回多少条结果。",
+                },
             },
             "required": ["query"],
+            "examples": [{"query": "中文检索问题", "top_k": 5}],
         },
     ),
 )
@@ -68,6 +109,33 @@ def _json_text(payload: object) -> list[dict[str, str]]:
 
 def tool_definitions() -> list[JSON]:
     return [definition.to_payload() for definition in RAG_TOOL_DEFINITIONS]
+
+
+def _agent_usage() -> JSON:
+    return {
+        "encoding": "UTF-8",
+        "content_type": "application/json; charset=utf-8",
+        "tools": {
+            "rag_health": "读取 RAG、嵌入与向量存储健康状态。",
+            "rag_ingest_message": "将确认已脱敏的文本持久写入本地 RAG。",
+            "rag_search": "检索本地 RAG 并返回召回结果。",
+        },
+        "recommended_flow": [
+            "先调用 rag_health。",
+            "需要查询时调用 rag_search。",
+            "确认内容已脱敏后再调用 rag_ingest_message。",
+        ],
+        "few_shot": {
+            "rag_health": {},
+            "rag_ingest_message": {
+                "text": "脱敏后的中文设计结论",
+                "source": "mcp",
+                "role": "assistant",
+                "metadata": {},
+            },
+            "rag_search": {"query": "中文检索问题", "top_k": 5},
+        },
+    }
 
 
 class McpToolDispatcher:
@@ -95,7 +163,8 @@ class McpToolDispatcher:
             raise ValueError("tool arguments must be an object")
         service = self._service_factory()
         if name == "rag_health":
-            return {"content": _json_text(service.health()), "isError": False}
+            health = {**service.health(), "agent_usage": _agent_usage()}
+            return {"content": _json_text(health), "isError": False}
         if name == "rag_ingest_message":
             texts = normalized_arguments.get("texts")
             if not texts:

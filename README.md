@@ -246,6 +246,16 @@ tool_timeout_sec = 120
 - HTTP MCP：复用已运行的 UniRAG Console API / Electron 后端，适合 Codex 等 Agent 长驻连接，不必每次 stdio 启停。
 - 两者当前共用同一套工具逻辑与能力边界，不暴露 WebUI/admin 能力。
 
+### Agent 自描述与 UTF-8 约定
+
+MCP `tools/list` 会为三个 Agent 工具返回参数说明和中文 few-shot；
+`rag_health` 还会返回 `agent_usage`，说明 UTF-8 编码、推荐调用顺序和相同的安全示例。
+HTTP MCP 响应显式使用 `application/json; charset=utf-8`。
+
+设计边界：Agent 仍只能看到 `rag_health`、`rag_ingest_message`、`rag_search`；
+不新增编码转换模块，不自动猜测 GBK 等非标准 JSON 编码，也不把控制台 REST 接口加入 MCP 工具清单。
+已经在客户端侧损坏为问号的文本无法由服务端恢复，应使用原始文本重新入库。
+
 ### 安全说明
 
 当前 **无认证体系**。代码与文档都明确只建议默认本机：
