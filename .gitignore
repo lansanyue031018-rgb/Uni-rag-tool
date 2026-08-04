@@ -9,7 +9,9 @@ BOOTSTRAP.md
 agent.md
 skill.md
 CHANGELOG.md
-docs/
+docs/**/*
+!docs/introductions/
+!docs/introductions/**/*
 specs/
 
 # Python caches and virtual environments
