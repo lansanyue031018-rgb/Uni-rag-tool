@@ -10,7 +10,9 @@
 - MCP stdio：只暴露 `rag_health`、`rag_ingest_message`、`rag_search`，不暴露 WebUI/admin 能力。
 - RAG 流程：`raw_message -> document -> fixed_length_chunker -> chunks -> embedding -> SQLite BLOB vector store -> retrieval -> passthrough reranker`。
 
-![demo](assets/demo.png)
+<img src="./docs/introductions/modules.png" title="" alt="demo" width="380">
+
+
 
 ## 2. 依赖与环境
 
